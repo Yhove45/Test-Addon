@@ -229,5 +229,5 @@ function Library.InitTabMyBooks(sheet, books)
         end
     end
 
-    sheet:AddSheet("⭐ Mis Libros", tabMyBooks)
+    sheet:AddSheet("Mis Libros", tabMyBooks)
 end

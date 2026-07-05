@@ -1,12 +1,47 @@
 Library = Library or {}
 
+-- ==========================================
+-- 1. PALETA DE COLORES GENKAI
+-- ==========================================
 Library.UIColors = {
-    bg = Color(50, 50, 50, 255),
-    panel = Color(65, 65, 65, 255),
-    header = Color(40, 40, 40, 255),
-    text = Color(240, 240, 240, 255),
-    outline = Color(30, 30, 30, 255)
+    bg = Color(10, 9, 7, 245),          -- Fondo oscuro
+    panel = Color(18, 17, 15, 255),     -- Negro de base / paneles
+    header = Color(10, 9, 7, 255),      -- Fondo oscuro superior
+    text = Color(244, 228, 188, 255),   -- Crema (texto suave)
+    outline = Color(212, 175, 55, 255), -- Dorado principal
+    gold = Color(212, 175, 55, 255)     -- Dorado puro para detalles
 }
+
+-- ==========================================
+-- 2. FUENTES GENKAI (Requieren estar en resource/fonts/ si son .ttf)
+-- ==========================================
+surface.CreateFont("Genkai_Title", { font = "Noto Serif JP", size = 32, weight = 700, extended = true, antialias = true })
+surface.CreateFont("Genkai_Header", { font = "Noto Sans", size = 24, weight = 900, extended = true, antialias = true })
+surface.CreateFont("Genkai_Text", { font = "Noto Sans", size = 18, weight = 400, extended = true, antialias = true })
+surface.CreateFont("Genkai_TextBold", { font = "Noto Sans", size = 18, weight = 700, extended = true, antialias = true })
+surface.CreateFont("Genkai_Reader", { font = "Noto Sans", size = 22, weight = 400, extended = true, antialias = true })
+surface.CreateFont("Genkai_SmallBold", { font = "Noto Sans", size = 16, weight = 700, extended = true, antialias = true })
+
+function Library.StyleFrameChrome(frame, titleFont)
+    if not IsValid(frame) then return end
+
+    if frame.lblTitle then
+        frame.lblTitle:SetFont(titleFont or "Genkai_TextBold")
+        frame.lblTitle:SetTextColor(Library.UIColors.gold)
+    end
+
+    if frame.btnClose then
+        frame.btnClose.Paint = function(self, w, h)
+            local hovered = self:IsHovered()
+            local bg = hovered and Color(120, 35, 30, 255) or Color(0, 0, 0, 0)
+            draw.RoundedBox(4, 2, 2, w - 4, h - 4, bg)
+
+            surface.SetDrawColor(hovered and Color(255, 255, 255, 255) or Library.UIColors.gold)
+            surface.DrawLine(w / 2 - 5, h / 2 - 5, w / 2 + 5, h / 2 + 5)
+            surface.DrawLine(w / 2 + 5, h / 2 - 5, w / 2 - 5, h / 2 + 5)
+        end
+    end
+end
 
 function Library.CanReviewClient(ply)
     if Library.Config.AdminOverride and ply:IsSuperAdmin() then return true end
@@ -21,20 +56,15 @@ function Library.CreatePages(text, limit)
     local pages = {}
     while string.len(text) > 0 do
         if string.len(text) <= limit then
-            -- Lo que queda cabe entero en una página: la añadimos completa y terminamos.
             table.insert(pages, text)
             text = ""
         else
             local chunk = string.sub(text, 1, limit)
             local lastSpace = string.find(string.reverse(chunk), " ")
             if lastSpace then
-                -- Cortamos por el último espacio para no partir una palabra a la mitad.
                 chunk = string.sub(text, 1, limit - lastSpace)
                 text = string.sub(text, limit - lastSpace + 2)
             else
-                -- CORREGIDO: no había ningún espacio en todo el bloque (palabra/URL muy larga
-                -- o texto sin espacios). Antes esto provocaba que se descartara silenciosamente
-                -- el resto del contenido; ahora cortamos por caracteres y seguimos paginando.
                 text = string.sub(text, limit + 1)
             end
             table.insert(pages, chunk)
@@ -52,7 +82,7 @@ function Library.LoadWebImage(imgPanel, url)
 
     local safeName = util.CRC(url)
     local filepath = "shinobi_covers/" .. safeName .. ".png"
-    
+
     if not file.Exists("shinobi_covers", "DATA") then file.CreateDir("shinobi_covers") end
 
     if file.Exists(filepath, "DATA") then
@@ -68,24 +98,6 @@ function Library.LoadWebImage(imgPanel, url)
     end
 end
 
--- NUEVO: ventana de lectura reutilizable.
--- Antes esta misma ventana (portada, info, título, paginación, anterior/siguiente)
--- estaba copiada y pegada en cl_tab_catalog, cl_tab_write (previsualización),
--- cl_tab_mybooks (previsualización) y cl_tab_review. Ahora vive en un solo sitio,
--- así que un arreglo o cambio visual futuro solo hay que hacerlo aquí.
---
--- opts = {
---   windowPrefix   = "Leyendo" / "Revisión" / "Previsualización" (texto antes de ": <título>")
---   book           = { title, content, cover_url, author_name, category, date_created }
---   infoText       = texto ya armado para el panel izquierdo (Autor/Categoría/Fecha/etc.)
---   width, height  = tamaño de la ventana (por defecto 800x600)
---   buildLeftExtra = function(leftPanel) -- opcional, para añadir botones extra abajo a la
---                    izquierda (ej: favoritos + estrellas de valoración en el catálogo)
---   buildBottomActions = function(rightContainer, readerFrame) -- opcional, para añadir una
---                    barra de acciones (ej: aprobar/devolver en la pestaña de Revisión).
---                    Si se define, la zona de lectura se reduce para dejarle espacio.
--- }
--- Devuelve el DFrame creado.
 function Library.OpenBookReader(opts)
     opts = opts or {}
     local book = opts.book or {}
@@ -98,15 +110,17 @@ function Library.OpenBookReader(opts)
     rFrame:SetTitle((opts.windowPrefix or "Leyendo") .. ": " .. (book.title or ""))
     rFrame:MakePopup()
     rFrame.Paint = function(self, w, h) draw.RoundedBox(0, 0, 0, w, h, Library.UIColors.bg) end
+    Library.StyleFrameChrome(rFrame, "Genkai_TextBold")
 
-    -- ==========================================
-    -- PANEL IZQUIERDO: Portada e Información
-    -- ==========================================
     local leftPanel = vgui.Create("DPanel", rFrame)
     leftPanel:Dock(LEFT)
     leftPanel:SetWide(220)
     leftPanel:DockMargin(5, 5, 5, 5)
-    leftPanel.Paint = function(self, w, h) draw.RoundedBox(0, 0, 0, w, h, Library.UIColors.panel) end
+    leftPanel.Paint = function(self, w, h)
+        draw.RoundedBox(0, 0, 0, w, h, Library.UIColors.panel)
+        surface.SetDrawColor(Library.UIColors.outline)
+        surface.DrawOutlinedRect(0, 0, w, h)
+    end
 
     local cover = vgui.Create("DImage", leftPanel)
     cover:Dock(TOP)
@@ -115,19 +129,18 @@ function Library.OpenBookReader(opts)
     Library.LoadWebImage(cover, book.cover_url)
 
     local infoLabel = vgui.Create("DLabel", leftPanel)
-    infoLabel:Dock(TOP)
-    infoLabel:DockMargin(10, 0, 10, 10)
-    infoLabel:SetTall(100)
+    infoLabel:Dock(FILL)
+    infoLabel:DockMargin(10, 10, 10, 10)
+    infoLabel:SetContentAlignment(7)
     infoLabel:SetWrap(true)
+    infoLabel:SetFont("Genkai_Text")
+    infoLabel:SetTextColor(Library.UIColors.text)
     infoLabel:SetText(opts.infoText or ("Autor: " .. (book.author_name or "")))
 
     if opts.buildLeftExtra then
         opts.buildLeftExtra(leftPanel)
     end
 
-    -- ==========================================
-    -- CONTENEDOR DERECHO: Lectura (y acciones opcionales)
-    -- ==========================================
     local rightContainer = vgui.Create("DPanel", rFrame)
     rightContainer:Dock(FILL)
     rightContainer:DockMargin(0, 5, 5, 5)
@@ -139,11 +152,15 @@ function Library.OpenBookReader(opts)
 
     local rightPanel = vgui.Create("DPanel", rightContainer)
     rightPanel:Dock(FILL)
-    rightPanel.Paint = function(self, w, h) draw.RoundedBox(0, 0, 0, w, h, Color(220, 220, 210)) end
+    rightPanel.Paint = function(self, w, h)
+        draw.RoundedBox(0, 0, 0, w, h, Library.UIColors.panel)
+        surface.SetDrawColor(Library.UIColors.outline)
+        surface.DrawOutlinedRect(0, 0, w, h)
+    end
 
     local safeTitle = string.Replace(book.title or "", "<", "")
     safeTitle = string.Replace(safeTitle, ">", "")
-    local titleMarkup = markup.Parse("<font=DermaLarge><colour=0,0,0,255><center>" .. safeTitle .. "</center></colour></font>", width - 270)
+    local titleMarkup = markup.Parse("<font=Genkai_Title><colour=212,175,55,255><center>" .. safeTitle .. "</center></colour></font>", width - 270)
 
     local titleCanvas = vgui.Create("DPanel", rightPanel)
     titleCanvas:Dock(TOP)
@@ -159,8 +176,8 @@ function Library.OpenBookReader(opts)
     contentLbl:Dock(FILL)
     contentLbl:DockMargin(20, 10, 20, 10)
     contentLbl:SetWrap(true)
-    contentLbl:SetFont("Trebuchet24")
-    contentLbl:SetTextColor(Color(20, 20, 20))
+    contentLbl:SetFont("Genkai_Reader")
+    contentLbl:SetTextColor(Library.UIColors.text)
     contentLbl:SetContentAlignment(7)
     contentLbl:SetText(pages[currentPage])
 
@@ -173,16 +190,23 @@ function Library.OpenBookReader(opts)
     btnPrev:Dock(LEFT)
     btnPrev:SetWide(100)
     btnPrev:SetText("Anterior")
+    btnPrev:SetFont("Genkai_TextBold")
+    btnPrev:SetTextColor(Library.UIColors.text)
+    btnPrev.Paint = function(self, w, h) draw.RoundedBox(4, 0, 0, w, h, Library.UIColors.bg) end
 
     local btnNext = vgui.Create("DButton", bottomControls)
     btnNext:Dock(RIGHT)
     btnNext:SetWide(100)
     btnNext:SetText("Siguiente")
+    btnNext:SetFont("Genkai_TextBold")
+    btnNext:SetTextColor(Library.UIColors.text)
+    btnNext.Paint = function(self, w, h) draw.RoundedBox(4, 0, 0, w, h, Library.UIColors.bg) end
 
     local pageIndicator = vgui.Create("DLabel", bottomControls)
     pageIndicator:Dock(FILL)
     pageIndicator:SetContentAlignment(5)
-    pageIndicator:SetTextColor(Color(0, 0, 0))
+    pageIndicator:SetFont("Genkai_TextBold")
+    pageIndicator:SetTextColor(Library.UIColors.gold)
     pageIndicator:SetText("Página " .. currentPage .. " de " .. #pages)
 
     btnPrev.DoClick = function()
@@ -208,18 +232,18 @@ function Library.OpenLibraryMenu(books)
 
     Library.MainFrame = vgui.Create("DFrame")
     local frame = Library.MainFrame
-    
-    -- NUEVO TAMAÑO MÁS GRANDE PARA LA BIBLIOTECA
+
     frame:SetSize(1200, 800)
     frame:Center()
-    frame:SetTitle("Biblioteca Shinobi")
+    frame:SetTitle("Biblioteca 心惑 Genkai")
     frame:MakePopup()
 
-    -- NUEVO: quitamos minimizar/maximizar (no hacen nada útil aquí), solo dejamos cerrar
     frame.btnMaxim:SetVisible(false)
     frame.btnMaxim:SetEnabled(false)
     frame.btnMinim:SetVisible(false)
     frame.btnMinim:SetEnabled(false)
+
+    Library.StyleFrameChrome(frame, "Genkai_Header")
 
     frame.Paint = function(self, w, h)
         draw.RoundedBox(0, 0, 0, w, h, Library.UIColors.bg)
@@ -229,23 +253,66 @@ function Library.OpenLibraryMenu(books)
     end
 
     local playerInfo = vgui.Create("DLabel", frame)
-    playerInfo:SetPos(frame:GetWide() - 300, 5)
-    playerInfo:SetSize(290, 15)
+    playerInfo:SetPos(frame:GetWide() - 380, 4)
+    playerInfo:SetSize(320, 20)
     playerInfo:SetContentAlignment(6)
+    playerInfo:SetFont("Genkai_TextBold")
+    playerInfo:SetTextColor(Library.UIColors.gold)
     playerInfo:SetText(LocalPlayer():Nick() .. " | " .. team.GetName(LocalPlayer():Team()))
 
     local sheet = vgui.Create("DPropertySheet", frame)
     sheet:Dock(FILL)
 
+    sheet.Paint = function(self, w, h)
+        draw.RoundedBox(0, 0, 0, w, h, Color(0, 0, 0, 0))
+    end
+
+    local oldAddSheet = sheet.AddSheet
+    sheet.AddSheet = function(self, label, panel, material, NoStretchX, NoStretchY, Tooltip)
+        local sheetData = oldAddSheet(self, label, panel, material, NoStretchX, NoStretchY, Tooltip)
+        local tab = sheetData.Tab
+
+        -- 1. Usamos una fuente más grande
+        tab:SetFont("Genkai_TextBold") 
+        
+        -- 2. Recalculamos el tamaño nativo con la nueva fuente
+        tab:SizeToContents() 
+        
+        -- 3. Le damos más altura y anchura extra
+        tab:SetTall(38)
+        tab:SetWide(tab:GetWide() + 24)
+
+        tab.Paint = function(s, w, h)
+            local isActive = self:GetActiveTab() == s
+            local isHovered = s:IsHovered()
+
+            local bgColor = isActive and Color(35, 35, 35) or Color(20, 20, 20)
+            if isHovered and not isActive then bgColor = Color(45, 45, 45) end
+
+            draw.RoundedBoxEx(6, 0, 0, w, h, bgColor, true, true, false, false)
+
+            if isActive then
+                draw.RoundedBox(0, 0, h - 2, w, 2, Library.UIColors.gold)
+            end
+        end
+
+        tab.UpdateColours = function(s, skin)
+            if self:GetActiveTab() == s then
+                s:SetTextColor(Library.UIColors.gold)
+            elseif s:IsHovered() then
+                s:SetTextColor(Color(255, 255, 255))
+            else
+                s:SetTextColor(Color(150, 150, 150))
+            end
+        end
+
+        return sheetData
+    end
+
     Library.InitTabCatalog(sheet, books)
     Library.InitTabWrite(sheet, frame)
     Library.InitTabReview(sheet, books, frame)
     Library.InitTabMyBooks(sheet, books)
-    -- OCULTA: la pestaña de Perfil solo mostraba "En desarrollo...". La dejamos sin
-    -- añadir al menú hasta que tenga contenido real. El archivo cl_tab_profile.lua
-    -- sigue existiendo tal cual, así que basta con descomentar esta línea cuando
-    -- esté lista para reactivarla.
-    -- Library.InitTabProfile(sheet)
     if Library.InitTabAdmin then Library.InitTabAdmin(sheet, books, frame) end
 end
 

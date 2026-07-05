@@ -162,5 +162,5 @@ function Library.InitTabWrite(sheet, frame)
         })
     end
 
-    sheet:AddSheet("✍ Escribir", tabWrite)
+    sheet:AddSheet("Escribir", tabWrite)
 end

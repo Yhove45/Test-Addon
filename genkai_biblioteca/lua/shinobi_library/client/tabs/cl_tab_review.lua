@@ -93,5 +93,5 @@ function Library.InitTabReview(sheet, books, frame)
             end
         })
     end
-    sheet:AddSheet("🔍 Revisión", tabReview)
+    sheet:AddSheet("Revisión", tabReview)
 end
