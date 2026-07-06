@@ -43,6 +43,169 @@ function Library.StyleFrameChrome(frame, titleFont)
     end
 end
 
+-- ==========================================
+-- 2.1 HELPERS DE ESTILO GENKAI (NUEVO)
+-- ==========================================
+
+-- Estiliza un DTextEntry (input de texto, single o multiline) con el tema Genkai
+function Library.StyleTextEntry(entry)
+    if not IsValid(entry) then return end
+
+    entry:SetFont("Genkai_Text")
+    entry:SetCursorColor(Library.UIColors.gold)
+    entry:SetTextColor(Library.UIColors.text)
+    entry:SetDrawBackground(false)
+
+    entry.Paint = function(self, w, h)
+        local bg = self:HasFocus() and Color(35, 33, 28, 255) or Library.UIColors.panel
+        draw.RoundedBox(4, 0, 0, w, h, bg)
+
+        surface.SetDrawColor(self:HasFocus() and Library.UIColors.gold or Color(60, 55, 45, 255))
+        surface.DrawOutlinedRect(0, 0, w, h)
+
+        self:DrawTextEntryText(Library.UIColors.text, Library.UIColors.gold, Color(255, 255, 255))
+
+        if self:GetValue() == "" and not self:HasFocus() and (self:GetPlaceholderText() or "") ~= "" then
+            local tall = self:GetTall()
+            local isMultiline = tall > 30
+            draw.SimpleText(
+                self:GetPlaceholderText(),
+                "Genkai_Text",
+                8,
+                isMultiline and 8 or (h / 2),
+                Color(120, 110, 90),
+                TEXT_ALIGN_LEFT,
+                isMultiline and TEXT_ALIGN_TOP or TEXT_ALIGN_CENTER
+            )
+        end
+    end
+end
+
+-- Estiliza un DButton. kind: "gold" (acción principal), "danger", "success", "ghost"
+function Library.StyleButton(btn, kind)
+    if not IsValid(btn) then return end
+    kind = kind or "gold"
+
+    btn:SetFont("Genkai_TextBold")
+
+    local textCol = (kind == "gold") and Color(10, 9, 7) or Color(244, 228, 188)
+    btn:SetTextColor(textCol)
+
+    btn.Paint = function(self, w, h)
+        local base, hover = Library.UIColors.gold, Color(255, 255, 255)
+
+        if kind == "danger" then
+            base, hover = Color(80, 20, 20), Color(150, 40, 40)
+        elseif kind == "success" then
+            base, hover = Color(20, 80, 30), Color(40, 150, 60)
+        elseif kind == "ghost" then
+            base, hover = Color(30, 30, 30), Color(45, 45, 45)
+        end
+
+        local col = self:IsHovered() and hover or base
+        draw.RoundedBox(6, 0, 0, w, h, col)
+
+        if self:IsDown() then
+            draw.RoundedBox(6, 0, 0, w, h, Color(0, 0, 0, 40))
+        end
+
+        surface.SetDrawColor(Library.UIColors.outline.r, Library.UIColors.outline.g, Library.UIColors.outline.b, 40)
+        surface.DrawOutlinedRect(0, 0, w, h)
+    end
+end
+
+-- Estiliza el encabezado y el fondo de un DListView
+-- emptyText (opcional): si se pasa, se muestra centrado cuando la lista no tiene filas
+function Library.StyleListView(listView, emptyText)
+    if not IsValid(listView) then return end
+
+    listView.Paint = function(self, w, h)
+        draw.RoundedBox(4, 0, 0, w, h, Library.UIColors.panel)
+        surface.SetDrawColor(Library.UIColors.outline)
+        surface.DrawOutlinedRect(0, 0, w, h)
+
+        -- NUEVO: mensaje de estado vacío cuando no hay filas
+        if emptyText and emptyText ~= "" then
+            local lines = self.GetLines and self:GetLines() or nil
+            local hasRows = lines and table.Count(lines) > 0
+            if not hasRows then
+                draw.SimpleText(emptyText, "Genkai_TextBold", w / 2, h / 2, Color(120, 110, 95), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            end
+        end
+    end
+
+    -- IMPORTANTE: DListView_Column.Paint() en GMod solo hace "return true" (no dibuja nada);
+    -- el texto real del encabezado lo pinta un DButton interno guardado en column.Header.
+    -- Por eso hay que estilizar column.Header, no la columna en sí.
+    for _, column in pairs(listView.Columns or {}) do
+        if IsValid(column) then
+            column.Paint = function() return true end -- oculta el fondo blanco nativo de la columna
+
+            local btn = column.Header
+            if IsValid(btn) then
+                btn:SetFont("Genkai_SmallBold")
+                btn:SetTextColor(Library.UIColors.gold)
+                btn.Paint = function(self, w, h)
+                    draw.RoundedBox(0, 0, 0, w, h, Color(25, 24, 20, 255))
+                    surface.SetDrawColor(Library.UIColors.outline)
+                    surface.DrawLine(0, h - 1, w, h - 1)
+                end
+            end
+        end
+    end
+end
+
+-- Estiliza una fila (DListView_Line). Usa GetAltLine()/GetSelected() nativos de GMod
+-- en vez de un índice manual, así el zebra-striping se mantiene correcto tras
+-- ordenar o filtrar la lista.
+function Library.StyleListViewLine(line)
+    if not IsValid(line) then return end
+
+    line.Paint = function(self, w, h)
+        local isSelected = self.GetSelected and self:GetSelected()
+        local isAlt = self.GetAltLine and self:GetAltLine()
+
+        local bg
+        if isSelected then
+            bg = Color(212, 175, 55, 45)
+        elseif isAlt then
+            bg = Color(30, 28, 24, 255)
+        else
+            bg = Color(16, 15, 13, 255)
+        end
+        draw.RoundedBox(0, 0, 0, w, h, bg)
+
+        if self:IsHovered() and not isSelected then
+            draw.RoundedBox(0, 0, 0, w, h, Color(212, 175, 55, 18))
+        end
+
+        if isSelected then
+            draw.RoundedBox(0, 2, 2, 3, h - 4, Library.UIColors.gold)
+        end
+
+        surface.SetDrawColor(35, 33, 28, 255)
+        surface.DrawLine(0, h - 1, w, h - 1)
+    end
+
+    for _, lbl in pairs(line.Columns or {}) do
+        if IsValid(lbl) then
+            lbl:SetFont("Genkai_Text")
+            lbl:SetTextColor(Library.UIColors.text)
+        end
+    end
+end
+
+-- Devuelve la etiqueta y el color asociados a un estado de libro (0-3)
+function Library.GetBookStatusInfo(status)
+    status = tonumber(status)
+    if status == 0 then return "Borrador", Color(210, 200, 120)
+    elseif status == 1 then return "Pendiente", Color(130, 180, 255)
+    elseif status == 2 then return "Publicado", Color(120, 220, 130)
+    elseif status == 3 then return "Devuelto", Color(230, 110, 100)
+    end
+    return "Desconocido", Color(150, 150, 150)
+end
+
 function Library.CanReviewClient(ply)
     if Library.Config.AdminOverride and ply:IsSuperAdmin() then return true end
     local jobName = team.GetName(ply:Team())

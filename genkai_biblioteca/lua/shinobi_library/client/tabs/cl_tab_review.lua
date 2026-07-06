@@ -7,22 +7,33 @@ function Library.InitTabReview(sheet, books, frame)
     local revList = vgui.Create("DListView", tabReview)
     revList:Dock(FILL)
     revList:DockMargin(5, 5, 5, 5)
+    revList:SetDataHeight(28) -- NUEVO: filas más altas para respirar
     revList:AddColumn("Título")
     revList:AddColumn("Autor")
     revList:AddColumn("Categoría")
     revList:AddColumn("Fecha")
     revList:AddColumn("Estado")
+    Library.StyleListView(revList, "No hay obras pendientes de revisión.") -- NUEVO: estilo Genkai + estado vacío
 
     local btnReview = vgui.Create("DButton", tabReview)
     btnReview:Dock(BOTTOM)
     btnReview:SetTall(35)
     btnReview:DockMargin(5, 0, 5, 5)
     btnReview:SetText("Examinar Obra Seleccionada")
+    Library.StyleButton(btnReview, "gold") -- NUEVO: estilo Genkai
     
     for _, b in pairs(books) do
         if tonumber(b.status) == 1 then
             local line = revList:AddLine(b.title, b.author_name, b.category, (b.date_created or "N/A"), "Pendiente")
             line.bookData = b
+            Library.StyleListViewLine(line) -- NUEVO: estilo Genkai por fila (zebra + selección)
+
+            local statusLbl = line.Columns[5]
+            if IsValid(statusLbl) then
+                local _, statusColor = Library.GetBookStatusInfo(1) -- NUEVO: color "Pendiente"
+                statusLbl:SetTextColor(statusColor)
+                statusLbl:SetFont("Genkai_SmallBold")
+            end
         end
     end
 
@@ -49,6 +60,7 @@ function Library.InitTabReview(sheet, books, frame)
                 obsTxt:SetTall(30)
                 obsTxt:DockMargin(5, 5, 5, 0)
                 obsTxt:SetPlaceholderText("Observaciones (Obligatorio para rechazar o devolver)...")
+                Library.StyleTextEntry(obsTxt) -- NUEVO: estilo Genkai
 
                 local btnPanel = vgui.Create("DPanel", actionPanel)
                 btnPanel:Dock(FILL)
@@ -59,15 +71,15 @@ function Library.InitTabReview(sheet, books, frame)
                 bApp:SetWide(295)
                 bApp:DockMargin(5, 5, 0, 5)
                 bApp:SetText("✔ Aprobar y Publicar")
-                bApp:SetTextColor(Color(50, 200, 50))
+                Library.StyleButton(bApp, "success") -- NUEVO: estilo Genkai (reemplaza SetTextColor suelto)
                 bApp.DoClick = function()
                     net.Start("Library_ReviewBook")
                     net.WriteInt(tonumber(book.id), 16)
                     net.WriteInt(2, 4) -- Estado 2: Publicado
                     net.WriteString("")
                     net.SendToServer()
-                    revWin:Close()
-                    frame:Close()
+                    if IsValid(revWin) then revWin:Close() end -- NUEVO: evita crash si ya no es válida
+                    if IsValid(frame) then frame:Close() end -- NUEVO: evita crash si ya no es válida
                 end
 
                 local bDev = vgui.Create("DButton", btnPanel)
@@ -75,7 +87,7 @@ function Library.InitTabReview(sheet, books, frame)
                 bDev:SetWide(295)
                 bDev:DockMargin(0, 5, 5, 5)
                 bDev:SetText("✖ Devolver al Autor")
-                bDev:SetTextColor(Color(200, 50, 50))
+                Library.StyleButton(bDev, "danger") -- NUEVO: estilo Genkai
                 bDev.DoClick = function()
                     local reason = obsTxt:GetValue()
                     if reason == "" then
@@ -87,8 +99,8 @@ function Library.InitTabReview(sheet, books, frame)
                     net.WriteInt(3, 4) -- Estado 3: Devuelto
                     net.WriteString(reason)
                     net.SendToServer()
-                    revWin:Close()
-                    frame:Close()
+                    if IsValid(revWin) then revWin:Close() end -- NUEVO: evita crash si ya no es válida
+                    if IsValid(frame) then frame:Close() end -- NUEVO: evita crash si ya no es válida
                 end
             end
         })

@@ -5,24 +5,26 @@ function Library.InitTabMyBooks(sheet, books)
     local myList = vgui.Create("DListView", tabMyBooks)
     myList:Dock(FILL)
     myList:DockMargin(5, 5, 5, 5)
-    myList:AddColumn("Icono"):SetFixedWidth(40)
+    myList:SetDataHeight(28) -- NUEVO: filas más altas para respirar
     myList:AddColumn("Título")
     myList:AddColumn("Etiquetas")
     myList:AddColumn("Estado")
+    Library.StyleListView(myList, "Todavía no has publicado ningún libro.") -- NUEVO: estilo Genkai + estado vacío
 
     local mySteamID = LocalPlayer():SteamID()
     for _, b in pairs(books) do
         if b.author_steamid == mySteamID then
-            local statusStr = "Desconocido"
-            local iconStr = "❓"
-            local st = tonumber(b.status)
-            if st == 0 then statusStr = "Borrador" iconStr = "🟡"
-            elseif st == 1 then statusStr = "Pendiente" iconStr = "🔵"
-            elseif st == 2 then statusStr = "Publicado" iconStr = "🟢"
-            elseif st == 3 then statusStr = "Devuelto" iconStr = "🔴" end
-            
-            local line = myList:AddLine(iconStr, b.title, b.category, statusStr)
+            local statusStr, statusColor = Library.GetBookStatusInfo(b.status) -- NUEVO: color por estado
+
+            local line = myList:AddLine(b.title, b.category, statusStr)
             line.bookData = b
+            Library.StyleListViewLine(line) -- NUEVO: estilo Genkai por fila (zebra + selección)
+
+            local statusLbl = line.Columns[3]
+            if IsValid(statusLbl) then
+                statusLbl:SetTextColor(statusColor) -- NUEVO: recolorea solo la columna Estado
+                statusLbl:SetFont("Genkai_SmallBold")
+            end
         end
     end
 
@@ -36,6 +38,7 @@ function Library.InitTabMyBooks(sheet, books)
     btnEdit:SetWide(200)
     btnEdit:DockMargin(5, 5, 5, 5)
     btnEdit:SetText("Editar Libro Seleccionado")
+    Library.StyleButton(btnEdit, "gold") -- NUEVO: estilo Genkai
     
     btnEdit.DoClick = function()
         local selected = myList:GetLine(myList:GetSelectedLine())
@@ -59,13 +62,14 @@ function Library.InitTabMyBooks(sheet, books)
             surface.SetDrawColor(Library.UIColors.outline)
             surface.DrawOutlinedRect(0, 0, w, h)
         end
-        
+        Library.StyleFrameChrome(editWin, "Genkai_TextBold") -- NUEVO: título y botón cerrar temáticos
+
         if status == 3 and book.reject_reason and book.reject_reason ~= "" then
             local reasonLbl = vgui.Create("DLabel", editWin)
             reasonLbl:Dock(TOP)
             reasonLbl:SetTall(40)
             reasonLbl:DockMargin(5, 5, 5, 5)
-            reasonLbl:SetFont("DermaDefaultBold")
+            reasonLbl:SetFont("Genkai_TextBold") -- CAMBIADO: fuente Genkai
             reasonLbl:SetTextColor(Color(255, 100, 100))
             reasonLbl:SetWrap(true)
             reasonLbl:SetText("MOTIVO DEL RECHAZO: " .. book.reject_reason)
@@ -75,6 +79,7 @@ function Library.InitTabMyBooks(sheet, books)
         wTitle:Dock(TOP)
         wTitle:SetText(book.title)
         wTitle:DockMargin(5, 5, 5, 0)
+        Library.StyleTextEntry(wTitle) -- NUEVO: estilo Genkai
         wTitle.OnChange = function(self)
             local txt = self:GetValue()
             if string.len(txt) > 60 then
@@ -93,7 +98,7 @@ function Library.InitTabMyBooks(sheet, books)
         tagContainer:DockMargin(5, 5, 5, 0)
         tagContainer.Paint = function(self, w, h) 
             draw.RoundedBox(4, 0, 0, w, h, Library.UIColors.panel) 
-            draw.SimpleText("Selecciona hasta 3 etiquetas:", "DermaDefaultBold", 5, 5, Library.UIColors.text)
+            draw.SimpleText("Selecciona hasta 3 etiquetas:", "Genkai_SmallBold", 5, 5, Library.UIColors.gold) -- CAMBIADO: fuente/color Genkai
         end
 
         local tagScroll = vgui.Create("DScrollPanel", tagContainer)
@@ -134,7 +139,7 @@ function Library.InitTabMyBooks(sheet, books)
                     txtColor = Color(200, 200, 200)
                 end
                 draw.RoundedBox(8, 0, 0, w, h, bgColor)
-                draw.SimpleText(tag, "DermaDefault", w/2, h/2, txtColor, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                draw.SimpleText(tag, "Genkai_SmallBold", w/2, h/2, txtColor, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER) -- CAMBIADO: fuente Genkai
             end
             
             btn.DoClick = function(self)
@@ -160,12 +165,14 @@ function Library.InitTabMyBooks(sheet, books)
         wCoverUrl:DockMargin(5, 5, 5, 0)
         wCoverUrl:SetText(book.cover_url or "")
         wCoverUrl:SetPlaceholderText("URL de Portada")
+        Library.StyleTextEntry(wCoverUrl) -- NUEVO: estilo Genkai
 
         local wContent = vgui.Create("DTextEntry", editWin)
         wContent:Dock(FILL)
         wContent:SetMultiline(true)
         wContent:SetText(book.content)
         wContent:DockMargin(5, 5, 5, 5)
+        Library.StyleTextEntry(wContent) -- NUEVO: estilo Genkai
 
         local wBottom = vgui.Create("DPanel", editWin)
         wBottom:Dock(BOTTOM)
@@ -177,6 +184,7 @@ function Library.InitTabMyBooks(sheet, books)
         btnSubmit:SetWide(180)
         btnSubmit:DockMargin(5, 5, 5, 5)
         btnSubmit:SetText("Guardar y Re-enviar")
+        Library.StyleButton(btnSubmit, "gold") -- NUEVO: estilo Genkai
         
         btnSubmit.DoClick = function()
             local t = wTitle:GetValue() or ""
@@ -211,6 +219,7 @@ function Library.InitTabMyBooks(sheet, books)
         btnPreview:SetWide(150)
         btnPreview:DockMargin(0, 5, 5, 5)
         btnPreview:SetText("Previsualizar")
+        Library.StyleButton(btnPreview, "ghost") -- NUEVO: estilo Genkai
         btnPreview.DoClick = function()
             local t = wTitle:GetValue() or "Sin título"
             local txt = wContent:GetValue() or "Libro vacío."

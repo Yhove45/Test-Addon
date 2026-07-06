@@ -6,6 +6,7 @@ function Library.InitTabWrite(sheet, frame)
     wTitle:Dock(TOP)
     wTitle:DockMargin(5, 5, 5, 0)
     wTitle:SetPlaceholderText("Título del libro (Máximo 60 caracteres)")
+    Library.StyleTextEntry(wTitle) -- NUEVO: estilo Genkai
     wTitle.OnChange = function(self)
         local txt = self:GetValue()
         if string.len(txt) > 60 then
@@ -24,7 +25,7 @@ function Library.InitTabWrite(sheet, frame)
     tagContainer:DockMargin(5, 5, 5, 0)
     tagContainer.Paint = function(self, w, h) 
         draw.RoundedBox(4, 0, 0, w, h, Library.UIColors.panel) 
-        draw.SimpleText("Selecciona hasta 3 etiquetas:", "DermaDefaultBold", 5, 5, Library.UIColors.text)
+        draw.SimpleText("Selecciona hasta 3 etiquetas:", "Genkai_SmallBold", 5, 5, Library.UIColors.gold) -- CAMBIADO: fuente/color Genkai
     end
 
     local tagScroll = vgui.Create("DScrollPanel", tagContainer)
@@ -58,7 +59,7 @@ function Library.InitTabWrite(sheet, frame)
             end
             
             draw.RoundedBox(8, 0, 0, w, h, bgColor)
-            draw.SimpleText(tag, "DermaDefault", w/2, h/2, txtColor, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            draw.SimpleText(tag, "Genkai_SmallBold", w/2, h/2, txtColor, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER) -- CAMBIADO: fuente Genkai
         end
         
         btn.DoClick = function(self)
@@ -83,11 +84,13 @@ function Library.InitTabWrite(sheet, frame)
     wCoverUrl:Dock(TOP)
     wCoverUrl:DockMargin(5, 5, 5, 0)
     wCoverUrl:SetPlaceholderText("URL de la Portada (Opcional - Ej: https://i.imgur.com/imagen.jpg)")
+    Library.StyleTextEntry(wCoverUrl) -- NUEVO: estilo Genkai
 
     local wContent = vgui.Create("DTextEntry", tabWrite)
     wContent:Dock(FILL)
     wContent:DockMargin(5, 5, 5, 5)
     wContent:SetMultiline(true)
+    Library.StyleTextEntry(wContent) -- NUEVO: estilo Genkai
 
     local wBottom = vgui.Create("DPanel", tabWrite)
     wBottom:Dock(BOTTOM)
@@ -98,6 +101,8 @@ function Library.InitTabWrite(sheet, frame)
     local wStats = vgui.Create("DLabel", wBottom)
     wStats:Dock(LEFT)
     wStats:SetWide(300)
+    wStats:SetFont("Genkai_SmallBold") -- NUEVO: fuente Genkai
+    wStats:SetTextColor(Library.UIColors.text) -- NUEVO: color Genkai
     wStats:SetText("Páginas: 0 | Palabras: 0 | Caracteres: 0")
     
     wContent.OnChange = function(self)
@@ -114,6 +119,7 @@ function Library.InitTabWrite(sheet, frame)
     btnSubmit:Dock(RIGHT)
     btnSubmit:SetWide(150)
     btnSubmit:SetText("Enviar a revisión")
+    Library.StyleButton(btnSubmit, "gold") -- NUEVO: estilo Genkai
     btnSubmit.DoClick = function()
         local t = wTitle:GetValue() or ""
         local txt = wContent:GetValue() or ""
@@ -145,6 +151,7 @@ function Library.InitTabWrite(sheet, frame)
     btnPreview:SetWide(150)
     btnPreview:DockMargin(0, 0, 5, 0)
     btnPreview:SetText("Previsualizar")
+    Library.StyleButton(btnPreview, "ghost") -- NUEVO: estilo Genkai
     btnPreview.DoClick = function()
         local t = wTitle:GetValue() or "Sin título"
         local txt = wContent:GetValue() or "Libro vacío."
