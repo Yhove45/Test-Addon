@@ -10,6 +10,7 @@ util.AddNetworkString("Library_VerifyAdmin")
 util.AddNetworkString("Library_AdminSuccess")
 util.AddNetworkString("Library_DeleteBook")
 util.AddNetworkString("Library_AddView") -- Añadido mensaje de vistas
+util.AddNetworkString("Library_ToggleBan") -- NUEVO: Baneo
 
 local function InitDB()
     sql.Query([[
@@ -51,6 +52,13 @@ local function InitDB()
             steamid TEXT,
             rating INTEGER,
             PRIMARY KEY (book_id, steamid)
+        )
+    ]])
+
+    -- NUEVO: Tabla de baneos
+    sql.Query([[
+        CREATE TABLE IF NOT EXISTS shinobi_banned_authors (
+            steamid TEXT PRIMARY KEY
         )
     ]])
 end
@@ -154,13 +162,20 @@ net.Receive("Library_SubmitBook", function(len, ply)
 
     if not CheckSubmitCooldown(ply) then return end
 
+    -- NUEVO: Comprobar baneo
+    local steamidCheck = sql.SQLStr(ply:SteamID())
+    local isBanned = sql.Query("SELECT steamid FROM shinobi_banned_authors WHERE steamid = " .. steamidCheck)
+    if isBanned and isBanned[1] then
+        if DarkRP then DarkRP.notify(ply, 1, 4, "Estás baneado de la creación de libros.") end
+        return
+    end
+
     local ok, reason = ValidateBookData(title, category, content, cover)
     if not ok then
         if DarkRP then DarkRP.notify(ply, 1, 4, reason) end
         return
     end
 
-    local steamidCheck = sql.SQLStr(ply:SteamID())
     local activeCountResult = sql.Query(
         "SELECT COUNT(*) as cnt FROM shinobi_books WHERE author_steamid = " .. steamidCheck .. " AND status != 2"
     )
@@ -196,13 +211,20 @@ net.Receive("Library_UpdateBook", function(len, ply)
 
     if not CheckSubmitCooldown(ply) then return end
 
+    -- NUEVO: Comprobar baneo
+    local steamidRaw = sql.SQLStr(ply:SteamID())
+    local isBanned = sql.Query("SELECT steamid FROM shinobi_banned_authors WHERE steamid = " .. steamidRaw)
+    if isBanned and isBanned[1] then
+        if DarkRP then DarkRP.notify(ply, 1, 4, "Estás baneado de la edición de libros.") end
+        return
+    end
+
     local ok, reason = ValidateBookData(title, category, content, cover)
     if not ok then
         if DarkRP then DarkRP.notify(ply, 1, 4, reason) end
         return
     end
 
-    local steamidRaw = sql.SQLStr(ply:SteamID())
     local check = sql.Query("SELECT * FROM shinobi_books WHERE id = " .. bookID .. " AND author_steamid = " .. steamidRaw)
     if not check or not check[1] then return end
 
@@ -304,6 +326,23 @@ net.Receive("Library_DeleteBook", function(len, ply)
     if DarkRP then DarkRP.notify(ply, 0, 5, "Libro eliminado permanentemente de la base de datos.") end
 end)
 
+-- NUEVO: Sistema de Baneos del servidor
+net.Receive("Library_ToggleBan", function(len, ply)
+    if not IsLibraryOwner(ply) or not ply.LibraryAdminUnlocked then return end
+    
+    local targetSteamID = net.ReadString()
+    local banState = net.ReadBool() -- true para banear, false para desbanear
+
+    local safeID = sql.SQLStr(targetSteamID)
+    if banState then
+        sql.Query("INSERT OR IGNORE INTO shinobi_banned_authors (steamid) VALUES (" .. safeID .. ")")
+        if DarkRP then DarkRP.notify(ply, 0, 4, "SteamID " .. targetSteamID .. " baneado de crear libros.") end
+    else
+        sql.Query("DELETE FROM shinobi_banned_authors WHERE steamid = " .. safeID)
+        if DarkRP then DarkRP.notify(ply, 0, 4, "SteamID " .. targetSteamID .. " desbaneado.") end
+    end
+end)
+
 local function CheckOpenCooldown(ply)
     local nextAllowed = ply.NextLibraryOpen or 0
     if CurTime() < nextAllowed then return false end
@@ -313,6 +352,10 @@ end
 
 function Library.SendBooksToClient(ply)
     if not CheckOpenCooldown(ply) then return end
+
+    -- NUEVO: Verificar baneo al abrir
+    local isBannedCheck = sql.Query("SELECT steamid FROM shinobi_banned_authors WHERE steamid = " .. sql.SQLStr(ply:SteamID()))
+    local isBanned = (isBannedCheck and isBannedCheck[1]) and true or false
 
     local query = ""
     if IsLibraryOwner(ply) then
@@ -326,6 +369,7 @@ function Library.SendBooksToClient(ply)
     local books = sql.Query(query) or {}
     net.Start("Library_SendBooksClient")
     net.WriteTable(books)
+    net.WriteBool(isBanned) -- Enviamos el estado
     net.Send(ply)
 end
 

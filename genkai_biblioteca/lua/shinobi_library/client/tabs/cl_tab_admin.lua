@@ -104,10 +104,14 @@ function Library.InitTabAdmin(sheet, books, frame)
         end
     end
 
+    -- Declaramos banInput aquí para poder llamarlo en el scroll
+    local banInput 
+
     -- Lista personalizada
     local scroll = vgui.Create("DScrollPanel", controlPanel)
     scroll:Dock(FILL)
     scroll:DockMargin(10, 0, 10, 10)
+    Library.StyleScrollbar(scroll)
     
     local selectedBookID = nil
 
@@ -118,7 +122,7 @@ function Library.InitTabAdmin(sheet, books, frame)
         row:DockMargin(0, 0, 0, 2)
         row:SetText("")
         -- Aviso de que los SteamID de autor/revisor son clicables con el botón derecho.
-        row:SetTooltip("Click derecho sobre un SteamID (Autor o Revisor) para abrir su perfil de Steam")
+        row:SetTooltip("Click izq. para seleccionar / Click derecho sobre un SteamID para abrir su perfil")
         
         local statStr = "En Revisión"
         local statCol = Color(200, 200, 100)
@@ -138,9 +142,6 @@ function Library.InitTabAdmin(sheet, books, frame)
             draw.SimpleText(b.reviewer_steamid or "N/A", "Genkai_SmallBold", COLS[7].x, h/2, Color(120, 120, 120), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         end
 
-        -- Click izquierdo sigue seleccionando la fila (igual que antes).
-        -- Click derecho sobre la columna del SteamID del AUTOR o del REVISOR abre
-        -- el perfil de Steam correspondiente en el navegador del jugador.
         row.OnMousePressed = function(self, keyCode)
             if keyCode == MOUSE_RIGHT then
                 local mx = select(1, self:CursorPos())
@@ -161,9 +162,64 @@ function Library.InitTabAdmin(sheet, books, frame)
                 end
                 return
             end
+            
+            -- Click izquierdo selecciona la fila e inserta el SteamID en el input
             selectedBookID = tonumber(b.id)
+            if b.author_steamid and IsValid(banInput) then
+                banInput:SetValue(b.author_steamid)
+            end
             surface.PlaySound("UI/buttonclick.wav")
         end
+    end
+
+    -- ==========================================
+    -- NUEVO: PANEL DE BANEO DE AUTORES
+    -- ==========================================
+    local banPanel = vgui.Create("DPanel", controlPanel)
+    banPanel:Dock(BOTTOM)
+    banPanel:SetTall(50)
+    banPanel:DockMargin(10, 0, 10, 5)
+    banPanel.Paint = function(self, w, h)
+        draw.RoundedBox(6, 0, 0, w, h, Color(30, 30, 30, 200))
+    end
+
+    banInput = vgui.Create("DTextEntry", banPanel)
+    banInput:Dock(LEFT)
+    banInput:SetWide(220)
+    banInput:DockMargin(10, 10, 10, 10)
+    banInput:SetPlaceholderText("SteamID del infractor...")
+    Library.StyleTextEntry(banInput)
+
+    local btnBan = vgui.Create("DButton", banPanel)
+    btnBan:Dock(LEFT)
+    btnBan:SetWide(100)
+    btnBan:DockMargin(0, 10, 5, 10)
+    btnBan:SetText("Banear")
+    Library.StyleButton(btnBan, "danger")
+    btnBan.DoClick = function()
+        local sid = banInput:GetValue()
+        if sid == "" then return end
+        net.Start("Library_ToggleBan")
+        net.WriteString(sid)
+        net.WriteBool(true)
+        net.SendToServer()
+        surface.PlaySound("buttons/button14.wav")
+    end
+
+    local btnUnban = vgui.Create("DButton", banPanel)
+    btnUnban:Dock(LEFT)
+    btnUnban:SetWide(100)
+    btnUnban:DockMargin(0, 10, 10, 10)
+    btnUnban:SetText("Desbanear")
+    Library.StyleButton(btnUnban, "success")
+    btnUnban.DoClick = function()
+        local sid = banInput:GetValue()
+        if sid == "" then return end
+        net.Start("Library_ToggleBan")
+        net.WriteString(sid)
+        net.WriteBool(false)
+        net.SendToServer()
+        surface.PlaySound("buttons/button9.wav")
     end
 
     local btnDelete = vgui.Create("DButton", controlPanel)

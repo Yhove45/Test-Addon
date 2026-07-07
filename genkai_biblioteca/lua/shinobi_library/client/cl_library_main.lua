@@ -30,6 +30,16 @@ function Library.StyleFrameChrome(frame, titleFont)
         frame.lblTitle:SetTextColor(Library.UIColors.gold)
     end
 
+    -- NUEVO: Ocultar y deshabilitar los botones de Minimizar y Maximizar
+    if IsValid(frame.btnMinim) then 
+        frame.btnMinim:SetVisible(false) 
+        frame.btnMinim:SetEnabled(false) 
+    end
+    if IsValid(frame.btnMaxim) then 
+        frame.btnMaxim:SetVisible(false) 
+        frame.btnMaxim:SetEnabled(false) 
+    end
+
     if frame.btnClose then
         frame.btnClose.Paint = function(self, w, h)
             local hovered = self:IsHovered()
@@ -44,10 +54,9 @@ function Library.StyleFrameChrome(frame, titleFont)
 end
 
 -- ==========================================
--- 2.1 HELPERS DE ESTILO GENKAI (NUEVO)
+-- 2.1 HELPERS DE ESTILO GENKAI
 -- ==========================================
 
--- Estiliza un DTextEntry (input de texto, single o multiline) con el tema Genkai
 function Library.StyleTextEntry(entry)
     if not IsValid(entry) then return end
 
@@ -81,7 +90,6 @@ function Library.StyleTextEntry(entry)
     end
 end
 
--- Estiliza un DButton. kind: "gold" (acción principal), "danger", "success", "ghost"
 function Library.StyleButton(btn, kind)
     if not IsValid(btn) then return end
     kind = kind or "gold"
@@ -114,8 +122,6 @@ function Library.StyleButton(btn, kind)
     end
 end
 
--- Estiliza el encabezado y el fondo de un DListView
--- emptyText (opcional): si se pasa, se muestra centrado cuando la lista no tiene filas
 function Library.StyleListView(listView, emptyText)
     if not IsValid(listView) then return end
 
@@ -124,7 +130,6 @@ function Library.StyleListView(listView, emptyText)
         surface.SetDrawColor(Library.UIColors.outline)
         surface.DrawOutlinedRect(0, 0, w, h)
 
-        -- NUEVO: mensaje de estado vacío cuando no hay filas
         if emptyText and emptyText ~= "" then
             local lines = self.GetLines and self:GetLines() or nil
             local hasRows = lines and table.Count(lines) > 0
@@ -134,12 +139,22 @@ function Library.StyleListView(listView, emptyText)
         end
     end
 
-    -- IMPORTANTE: DListView_Column.Paint() en GMod solo hace "return true" (no dibuja nada);
-    -- el texto real del encabezado lo pinta un DButton interno guardado en column.Header.
-    -- Por eso hay que estilizar column.Header, no la columna en sí.
+    -- NUEVO: Oculta la barra blanca fea y la pinta estilo Genkai
+    local vbar = listView.VBar
+    if IsValid(vbar) then
+        vbar:SetHideButtons(true)
+        vbar.Paint = function(self, w, h) draw.RoundedBox(0, 0, 0, w, h, Library.UIColors.panel) end
+        vbar.btnGrip.Paint = function(self, w, h)
+            local clr = self:IsHovered() and Library.UIColors.gold or Color(212, 175, 55, 100)
+            draw.RoundedBox(4, 4, 0, w - 8, h, clr)
+        end
+        vbar.btnUp.Paint = function() return true end
+        vbar.btnDown.Paint = function() return true end
+    end
+
     for _, column in pairs(listView.Columns or {}) do
         if IsValid(column) then
-            column.Paint = function() return true end -- oculta el fondo blanco nativo de la columna
+            column.Paint = function() return true end 
 
             local btn = column.Header
             if IsValid(btn) then
@@ -155,9 +170,28 @@ function Library.StyleListView(listView, emptyText)
     end
 end
 
--- Estiliza una fila (DListView_Line). Usa GetAltLine()/GetSelected() nativos de GMod
--- en vez de un índice manual, así el zebra-striping se mantiene correcto tras
--- ordenar o filtrar la lista.
+function Library.StyleScrollbar(panel)
+    if not IsValid(panel) then return end
+    
+    local vbar = panel:GetVBar()
+    if not IsValid(vbar) then return end
+
+    vbar:SetHideButtons(true)
+
+    vbar.Paint = function(self, w, h)
+        draw.RoundedBox(0, 0, 0, w, h, Library.UIColors.panel)
+    end
+
+    vbar.btnGrip.Paint = function(self, w, h)
+        local hover = self:IsHovered()
+        local clr = hover and Library.UIColors.gold or Color(212, 175, 55, 100)
+        draw.RoundedBox(4, 4, 0, w - 8, h, clr)
+    end
+
+    vbar.btnUp.Paint = function() return true end
+    vbar.btnDown.Paint = function() return true end
+end
+
 function Library.StyleListViewLine(line)
     if not IsValid(line) then return end
 
@@ -195,7 +229,6 @@ function Library.StyleListViewLine(line)
     end
 end
 
--- Devuelve la etiqueta y el color asociados a un estado de libro (0-3)
 function Library.GetBookStatusInfo(status)
     status = tonumber(status)
     if status == 0 then return "Borrador", Color(210, 200, 120)
@@ -390,7 +423,7 @@ function Library.OpenBookReader(opts)
     return rFrame
 end
 
-function Library.OpenLibraryMenu(books)
+function Library.OpenLibraryMenu(books, isBanned)
     if IsValid(Library.MainFrame) then Library.MainFrame:Remove() end
 
     Library.MainFrame = vgui.Create("DFrame")
@@ -435,13 +468,8 @@ function Library.OpenLibraryMenu(books)
         local sheetData = oldAddSheet(self, label, panel, material, NoStretchX, NoStretchY, Tooltip)
         local tab = sheetData.Tab
 
-        -- 1. Usamos una fuente más grande
         tab:SetFont("Genkai_TextBold") 
-        
-        -- 2. Recalculamos el tamaño nativo con la nueva fuente
         tab:SizeToContents() 
-        
-        -- 3. Le damos más altura y anchura extra
         tab:SetTall(38)
         tab:SetWide(tab:GetWide() + 24)
 
@@ -473,13 +501,14 @@ function Library.OpenLibraryMenu(books)
     end
 
     Library.InitTabCatalog(sheet, books)
-    Library.InitTabWrite(sheet, frame)
+    Library.InitTabWrite(sheet, frame, isBanned)
     Library.InitTabReview(sheet, books, frame)
-    Library.InitTabMyBooks(sheet, books)
+    Library.InitTabMyBooks(sheet, books, isBanned)
     if Library.InitTabAdmin then Library.InitTabAdmin(sheet, books, frame) end
 end
 
 net.Receive("Library_SendBooksClient", function()
     local books = net.ReadTable()
-    Library.OpenLibraryMenu(books)
+    local isBanned = net.ReadBool()
+    Library.OpenLibraryMenu(books, isBanned)
 end)

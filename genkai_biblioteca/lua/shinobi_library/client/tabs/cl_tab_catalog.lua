@@ -399,6 +399,7 @@ function Library.InitTabCatalog(sheet, books)
     local sideScroll = vgui.Create("DScrollPanel", sidePanel)
     sideScroll:Dock(FILL)
     sideScroll:DockMargin(10, 10, 10, 10)
+    Library.StyleScrollbar(sideScroll)
 
     local activeTag = nil
     local activeFilter = "all" 
@@ -445,6 +446,7 @@ function Library.InitTabCatalog(sheet, books)
 
     local scrollBooks = vgui.Create("DScrollPanel", contentPanel)
     scrollBooks:Dock(FILL)
+    Library.StyleScrollbar(scrollBooks)
 
     local gridLayout = vgui.Create("DIconLayout", scrollBooks)
     gridLayout:Dock(FILL)

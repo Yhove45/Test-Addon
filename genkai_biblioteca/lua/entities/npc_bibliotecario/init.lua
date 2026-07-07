@@ -3,7 +3,8 @@ AddCSLuaFile("shared.lua")
 include("shared.lua")
 
 function ENT:Initialize()
-    self:SetModel("models/monk.mdl") -- Cambia esto por el modelo de tu aldea (ej. un civil de Konoha)
+    -- 1. Cambiamos el modelo por el que solicitaste
+    self:SetModel("models/shinobi_project/custom/body_upper/man_e_rareclothespnj.mdl") 
     self:SetHullType(HULL_HUMAN)
     self:SetHullSizeNormal()
     self:SetNPCState(NPC_STATE_SCRIPT)
@@ -12,18 +13,28 @@ function ENT:Initialize()
     self:CapabilitiesAdd(CAP_TURN_HEAD)
     self:SetUseType(SIMPLE_USE)
     self:DropToFloor()
+
+    -- 2. Buscamos y aplicamos la animación
+    local seq = self:LookupSequence("customman_etc_emotion_pose_type02_loop")
+    if seq > 0 then
+        self:ResetSequence(seq)
+    end
 end
 
--- NUEVO: ENT:Use es la forma estándar en la que el motor notifica que un jugador
--- presionó +use sobre la entidad. Se mantiene también AcceptInput por si el NPC
--- es activado vía I/O de Hammer (trigger, etc.), pero la interacción normal del
--- jugador debe pasar por aquí.
+-- 3. Añadimos la función Think para asegurar que la animación se reproduzca fluidamente
+function ENT:Think()
+    self:NextThink(CurTime())
+    return true
+end
+
+-- Interacción estándar de Gmod (+use)
 function ENT:Use(activator, caller)
     if IsValid(activator) and activator:IsPlayer() then
         Library.SendBooksToClient(activator)
     end
 end
 
+-- Interacción vía I/O de Hammer
 function ENT:AcceptInput(name, activator, caller)
     if name == "Use" and IsValid(caller) and caller:IsPlayer() then
         Library.SendBooksToClient(caller)
