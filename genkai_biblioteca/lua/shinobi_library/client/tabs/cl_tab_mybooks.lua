@@ -64,7 +64,7 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
             end
 
             local editWin = vgui.Create("DFrame")
-            editWin:SetSize(1150, 700) 
+            editWin:SetSize(900, 700)
             editWin:Center()
             editWin:SetTitle("Editando: " .. book.title)
             editWin:MakePopup()
@@ -87,59 +87,23 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
                 reasonLbl:SetText("MOTIVO DEL RECHAZO: " .. book.reject_reason)
             end
 
-            local splitContainer = vgui.Create("DPanel", editWin)
-            splitContainer:Dock(FILL)
-            splitContainer.Paint = function() end
-
-            local editorPanel = vgui.Create("DPanel", splitContainer)
-            editorPanel:Dock(LEFT)
-            editorPanel:SetWide(500)
+            -- ==========================================
+            -- NUEVO: el editor ya no tiene su propio panel de previsualización
+            -- casero (el que parseaba BBCode a mano y se veía distinto al
+            -- resto). Ocupa toda la ventana y usa el mismo botón
+            -- "Vista previa en vivo" que abre la ventana REAL del lector
+            -- (Library.OpenBookReader), igual que en "Escribir". Así se ve
+            -- exactamente igual en todos los lugares donde se puede leer un
+            -- libro: catálogo, revisión, escribir y aquí.
+            -- ==========================================
+            local editorPanel = vgui.Create("DPanel", editWin)
+            editorPanel:Dock(FILL)
             editorPanel:DockMargin(5, 5, 5, 5)
             editorPanel.Paint = function() end
 
-            local previewPanel = vgui.Create("DPanel", splitContainer)
-            previewPanel:Dock(FILL)
-            previewPanel:DockMargin(5, 5, 5, 5)
-            previewPanel.Paint = function(self, w, h)
-                draw.RoundedBox(4, 0, 0, w, h, Library.UIColors.panel)
-                surface.SetDrawColor(Library.UIColors.outline)
-                surface.DrawOutlinedRect(0, 0, w, h)
-            end
-
-            local pLeft = vgui.Create("DPanel", previewPanel)
-            pLeft:Dock(LEFT)
-            pLeft:SetWide(200)
-            pLeft:DockMargin(5, 5, 5, 5)
-            pLeft.Paint = function(self, w, h)
-                draw.RoundedBox(4, 0, 0, w, h, Color(25, 24, 20, 255))
-                surface.SetDrawColor(Library.UIColors.outline)
-                surface.DrawOutlinedRect(0, 0, w, h)
-            end
-
-            local pCover = vgui.Create("DImage", pLeft)
-            pCover:Dock(TOP)
-            pCover:SetTall(260)
-            pCover:DockMargin(10, 10, 10, 10)
-            pCover:SetImage("materials/gui/noicon.png")
-
-            local pInfo = vgui.Create("DLabel", pLeft)
-            pInfo:Dock(FILL)
-            pInfo:DockMargin(10, 10, 10, 10)
-            pInfo:SetContentAlignment(7)
-            pInfo:SetWrap(true)
-            pInfo:SetFont("Genkai_Text")
-            pInfo:SetTextColor(Library.UIColors.text)
-
-            local pRight = vgui.Create("DPanel", previewPanel)
-            pRight:Dock(FILL)
-            pRight.Paint = function() end
-
-            local pCanvas = vgui.Create("DScrollPanel", pRight)
-            pCanvas:Dock(FILL)
-            pCanvas:DockMargin(15, 15, 15, 15)
-            Library.StyleScrollbar(pCanvas)
-
-            local UpdateLivePreview
+            local previewPages = { "" }
+            local previewWindow = nil -- referencia a la ventana de "vista previa en vivo"
+            local UpdateLivePreview -- forward-declarada: los botones de etiquetas (más abajo) la usan antes de que se asigne
 
             local wTitle = vgui.Create("DTextEntry", editorPanel)
             wTitle:Dock(TOP)
@@ -212,7 +176,7 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
                         tagCount = tagCount + 1
                         surface.PlaySound("UI/buttonclick.wav")
                     end
-                    UpdateLivePreview(false)
+                    UpdateLivePreview()
                 end
             end
 
@@ -340,28 +304,71 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
 
             local wBottom = vgui.Create("DPanel", editorPanel)
             wBottom:Dock(BOTTOM)
-            wBottom:SetTall(35)
+            wBottom:SetTall(65)
             wBottom.Paint = function() end
 
+            local wBottomButtons = vgui.Create("DPanel", wBottom)
+            wBottomButtons:Dock(BOTTOM)
+            wBottomButtons:SetTall(30)
+            wBottomButtons.Paint = function() end
+
             local wStats = vgui.Create("DLabel", wBottom)
-            wStats:Dock(LEFT)
-            wStats:SetWide(300)
+            wStats:Dock(TOP)
+            wStats:SetTall(25)
             wStats:SetFont("Genkai_SmallBold")
             wStats:SetTextColor(Library.UIColors.text)
             wStats:SetText("Calculando métricas...")
 
-            wContent.OnChange = function(self)
-                local txt = self:GetValue()
-                local chars = string.len(txt)
-                local words = 0
-                for w in string.gmatch(txt, "%S+") do words = words + 1 end
-                local pgs = math.ceil(chars / 900)
-                if chars == 0 then words = 0 pgs = 0 end
-                wStats:SetText("Páginas: " .. pgs .. " | Palabras: " .. words .. " | Caracteres: " .. chars)
-                UpdateLivePreview(false)
+            -- construye la tabla "book" con los datos actuales del borrador
+            local function BuildDraftBook()
+                local tagKeys = {}
+                for k, v in pairs(selectedTags) do table.insert(tagKeys, k) end
+                local category = table.concat(tagKeys, ", ")
+                if category == "" then category = "Sin etiquetas" end
+
+                return {
+                    id = book.id,
+                    title = wTitle:GetValue(),
+                    content = wContent:GetValue(),
+                    cover_url = wCoverUrl:GetValue(),
+                    category = category,
+                    author_name = LocalPlayer():Nick(),
+                    date_created = book.date_created or os.date("%Y-%m-%d %H:%M:%S"),
+                    views = book.views or 0
+                }
             end
 
-            local btnSubmitUpdate = vgui.Create("DButton", wBottom)
+            local function BuildDraftInfoText(draftBook)
+                local safeTags = string.Replace(draftBook.category or "", ", ", " - ")
+                return "Autor: " .. draftBook.author_name .. "\n\nEtiquetas: " .. safeTags ..
+                    "\n\nFecha: " .. draftBook.date_created .. "\n\n(Vista previa en vivo, no está publicado)"
+            end
+
+            -- Vista previa EN VIVO: abre la MISMA ventana que usará
+            -- cualquier jugador (Library.OpenBookReader) y la mantiene
+            -- refrescada mientras editas. Un segundo clic la cierra.
+            local btnPreviewReal = vgui.Create("DButton", wBottomButtons)
+            btnPreviewReal:Dock(RIGHT)
+            btnPreviewReal:SetWide(160)
+            btnPreviewReal:DockMargin(0, 0, 5, 0)
+            btnPreviewReal:SetText("👁 Vista previa en vivo")
+            Library.StyleButton(btnPreviewReal, "ghost")
+            btnPreviewReal.DoClick = function()
+                if IsValid(previewWindow) then
+                    previewWindow:Close()
+                    previewWindow = nil
+                    return
+                end
+
+                local draftBook = BuildDraftBook()
+                previewWindow = Library.OpenBookReader({
+                    windowPrefix = "Vista previa",
+                    book = draftBook,
+                    infoText = BuildDraftInfoText(draftBook)
+                })
+            end
+
+            local btnSubmitUpdate = vgui.Create("DButton", wBottomButtons)
             btnSubmitUpdate:Dock(RIGHT)
             btnSubmitUpdate:SetWide(180)
             btnSubmitUpdate:SetText("Guardar y Re-enviar")
@@ -395,145 +402,42 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
                 if IsValid(parent) then parent:Close() end
             end
 
-            wCoverUrl.OnChange = function(self) UpdateLivePreview(false) end
-            wCoverUrl.OnEnter = function(self) UpdateLivePreview(true) end
-            wCoverUrl.OnLoseFocus = function(self) UpdateLivePreview(true) end
-            wTitle.OnChange = function(self) UpdateLivePreview(false) end
-
-            -- INTERPRETACIÓN Y RENDERIZADO BBCODE EN VIVO
-            UpdateLivePreview = function(updateImage)
-                pCanvas:Clear()
-
-                local titleText = wTitle:GetValue()
-                if titleText == "" then titleText = "Sin Título" end
-                
-                local mainTitle = pCanvas:Add("DLabel")
-                mainTitle:SetText(titleText)
-                mainTitle:SetFont("Genkai_Title")
-                mainTitle:SetTextColor(Library.UIColors.gold)
-                mainTitle:SetContentAlignment(5)
-                mainTitle:Dock(TOP)
-                mainTitle:DockMargin(0, 0, 0, 15)
-                mainTitle:SizeToContents()
-
+            -- Recalcula el número real de páginas (mismo sistema de bloques
+            -- por altura que usa el lector) y refresca la vista previa en
+            -- vivo si está abierta.
+            UpdateLivePreview = function()
                 local rawContent = wContent:GetValue()
-                local pointer = 1
-                while pointer <= string.len(rawContent) do
-                    local imgStart, imgEnd, imgUrl = string.find(rawContent, "%[img%](.-)%[/img%]", pointer)
-                    local listStart, listEnd, listBody = string.find(rawContent, "%[list%](.-)%[/list%]", pointer)
-                    local h1Start, h1End, h1Body = string.find(rawContent, "%[h1%](.-)%[/h1%]", pointer)
-                    local h2Start, h2End, h2Body = string.find(rawContent, "%[h2%](.-)%[/h2%]", pointer)
+                rawContent = string.Replace(rawContent, "<", "＜")
+                rawContent = string.Replace(rawContent, ">", "＞")
 
-                    local nextTagStart = math.huge
-                    local tagType, tEnd, tBody
+                local wrapWidth = math.max((Library.Config.ReaderDefaultWidth or 800) - 280, 200)
+                local maxContentHeight = math.max((Library.Config.ReaderDefaultHeight or 600) - 180, 150)
+                local blocks = Library.BuildBookBlocks(rawContent, wrapWidth, maxContentHeight)
+                previewPages = Library.PaginateBlocks(blocks, maxContentHeight)
 
-                    if imgStart and imgStart < nextTagStart then nextTagStart = imgStart; tagType = "img"; tEnd = imgEnd; tBody = imgUrl end
-                    if listStart and listStart < nextTagStart then nextTagStart = listStart; tagType = "list"; tEnd = listEnd; tBody = listBody end
-                    if h1Start and h1Start < nextTagStart then nextTagStart = h1Start; tagType = "h1"; tEnd = h1End; tBody = h1Body end
-                    if h2Start and h2Start < nextTagStart then nextTagStart = h2Start; tagType = "h2"; tEnd = h2End; tBody = h2Body end
-
-                    if nextTagStart > pointer then
-                        local segment = string.sub(rawContent, pointer, nextTagStart == math.huge and string.len(rawContent) or (nextTagStart - 1))
-                        if string.Trim(segment) ~= "" then
-                            local bbText = segment
-                            
-                            bbText = string.gsub(bbText, "%[b%](.-)%[/b%]", "<font=Genkai_ReaderBold>%1</font>")
-                            bbText = string.gsub(bbText, "%[i%](.-)%[/i%]", "<font=Genkai_ReaderItalic>%1</font>")
-                            bbText = string.gsub(bbText, "%[u%](.-)%[/u%]", "<font=Genkai_ReaderUnderline>%1</font>")
-                            bbText = string.gsub(bbText, "%[color=(#%x+)%](.-)%[/color%]", function(hex, txt)
-                                local r = tonumber(string.sub(hex, 2, 3), 16) or 255
-                                local g = tonumber(string.sub(hex, 4, 5), 16) or 255
-                                local b = tonumber(string.sub(hex, 6, 7), 16) or 255
-                                return string.format("<colour=%d,%d,%d,255>%s</colour>", r, g, b, txt)
-                            end)
-
-                            local align = string.match(bbText, "%[align=(%a+)%]") or "left"
-                            bbText = string.gsub(bbText, "%[align=.-%]", "")
-                            bbText = string.gsub(bbText, "%[/align%]", "")
-                            
-                            local maxW = pCanvas:GetWide()
-                            if maxW < 10 then maxW = 400 end
-                            maxW = maxW - 30
-
-                            local parsed = markup.Parse("<font=Genkai_Reader><colour=244,228,188,255>" .. bbText .. "</colour></font>", maxW)
-                            if parsed then
-                                local lbl = pCanvas:Add("DPanel")
-                                lbl:Dock(TOP)
-                                lbl:DockMargin(0, 0, 0, 8)
-                                lbl:SetTall(parsed:GetHeight())
-                                lbl.Paint = function(self, w, h)
-                                    local x = 0
-                                    local alignEnum = TEXT_ALIGN_LEFT
-                                    if align == "center" then x = w/2; alignEnum = TEXT_ALIGN_CENTER end
-                                    if align == "right" then x = w; alignEnum = TEXT_ALIGN_RIGHT end
-                                    parsed:Draw(x, 0, alignEnum, TEXT_ALIGN_TOP)
-                                end
-                            end
-                        end
-                        if nextTagStart == math.huge then break end
-                    end
-
-                    if tagType == "img" then
-                        local img = pCanvas:Add("DImage")
-                        img:Dock(TOP)
-                        img:SetTall(200)
-                        img:DockMargin(20, 10, 20, 15)
-                        Library.LoadWebImage(img, tBody)
-                    elseif tagType == "h1" or tagType == "h2" then
-                        local h = pCanvas:Add("DLabel")
-                        h:SetText(tBody)
-                        h:SetFont(tagType == "h1" and "Genkai_Header" or "Genkai_TextBold")
-                        h:SetTextColor(Library.UIColors.gold)
-                        h:Dock(TOP)
-                        h:DockMargin(0, 10, 0, 8)
-                        h:SizeToContents()
-                    elseif tagType == "list" then
-                        local lines = string.Explode("\n", tBody)
-                        for _, line in ipairs(lines) do
-                            local cleanLine = string.Trim(line)
-                            if cleanLine ~= "" then
-                                local liText = cleanLine
-                                liText = string.gsub(liText, "%[b%](.-)%[/b%]", "<font=Genkai_ReaderBold>%1</font>")
-                                liText = string.gsub(liText, "%[i%](.-)%[/i%]", "<font=Genkai_ReaderItalic>%1</font>")
-                                liText = string.gsub(liText, "%[u%](.-)%[/u%]", "<font=Genkai_ReaderUnderline>%1</font>")
-                                liText = string.gsub(liText, "%[color=(#%x+)%](.-)%[/color%]", function(hex, txt)
-                                    local r = tonumber(string.sub(hex, 2, 3), 16) or 255
-                                    local g = tonumber(string.sub(hex, 4, 5), 16) or 255
-                                    local b = tonumber(string.sub(hex, 6, 7), 16) or 255
-                                    return string.format("<colour=%d,%d,%d,255>%s</colour>", r, g, b, txt)
-                                end)
-
-                                local maxW = pCanvas:GetWide()
-                                if maxW < 10 then maxW = 400 end
-                                local parsed = markup.Parse("<font=Genkai_Reader><colour=244,228,188,255> • " .. liText .. "</colour></font>", maxW - 40)
-                                if parsed then
-                                    local li = pCanvas:Add("DPanel")
-                                    li:Dock(TOP)
-                                    li:DockMargin(15, 2, 0, 2)
-                                    li:SetTall(parsed:GetHeight())
-                                    li.Paint = function(self, w, h)
-                                        parsed:Draw(0, 0, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
-                                    end
-                                end
-                            end
-                        end
-                    end
-                    pointer = tEnd + 1
+                if IsValid(previewWindow) and previewWindow.RefreshBook then
+                    local draftBook = BuildDraftBook()
+                    previewWindow.RefreshBook(draftBook, BuildDraftInfoText(draftBook))
                 end
-
-                if updateImage then
-                    Library.LoadWebImage(pCover, wCoverUrl:GetValue())
-                end
-
-                local tagKeys = {}
-                for k, v in pairs(selectedTags) do table.insert(tagKeys, k) end
-                local c = table.concat(tagKeys, ", ")
-                if c == "" then c = "Sin etiquetas" end
-
-                pInfo:SetText("Autor: " .. LocalPlayer():Nick() .. "\n\nEtiquetas: " .. c .. "\n\nFecha: " .. (book.date_created or "Hoy") .. "\n\nEstado: Editando")
             end
 
-            timer.Simple(0.1, function() if IsValid(wContent) then UpdateLivePreview(true) end end)
+            wContent.OnChange = function(self)
+                local txt = self:GetValue()
+                local chars = string.len(txt)
+                local words = 0
+                for w in string.gmatch(txt, "%S+") do words = words + 1 end
+                if chars == 0 then words = 0 end
+
+                UpdateLivePreview()
+
+                local pgs = (chars == 0) and 0 or #previewPages
+                wStats:SetText("Páginas: " .. pgs .. " | Palabras: " .. words .. " | Caracteres: " .. chars)
+            end
+
+            wCoverUrl.OnChange = function(self) UpdateLivePreview() end
+            wTitle.OnChange = function(self) UpdateLivePreview() end
+
+            wContent.OnChange(wContent)
         end
     end
 
