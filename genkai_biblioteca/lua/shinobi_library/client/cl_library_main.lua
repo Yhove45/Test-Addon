@@ -1,10 +1,9 @@
 Library = Library or {}
 Library.Config = Library.Config or {}
 
--- NUEVO: tamaño por defecto de la ventana del lector (Library.OpenBookReader),
+-- Tamaño por defecto de la ventana del lector (Library.OpenBookReader),
 -- expuesto como config para que otras partes (como el contador de páginas
--- del editor) puedan calcular la MISMA paginación que verá un jugador leyendo
--- el libro desde el catálogo, sin duplicar estos números.
+-- del editor) puedan calcular la MISMA paginación que verá un jugador.
 Library.Config.ReaderDefaultWidth = Library.Config.ReaderDefaultWidth or 800
 Library.Config.ReaderDefaultHeight = Library.Config.ReaderDefaultHeight or 600
 
@@ -12,16 +11,21 @@ Library.Config.ReaderDefaultHeight = Library.Config.ReaderDefaultHeight or 600
 -- 1. PALETA DE COLORES GENKAI
 -- ==========================================
 Library.UIColors = {
-    bg = Color(10, 9, 7, 245),          -- Fondo oscuro
-    panel = Color(18, 17, 15, 255),     -- Negro de base / paneles
-    header = Color(10, 9, 7, 255),      -- Fondo oscuro superior
-    text = Color(244, 228, 188, 255),   -- Crema (texto suave)
-    outline = Color(212, 175, 55, 255), -- Dorado principal
-    gold = Color(212, 175, 55, 255)     -- Dorado puro para detalles
+    bg = Color(10, 9, 7, 245),
+    panel = Color(18, 17, 15, 255),
+    header = Color(10, 9, 7, 255),
+    text = Color(244, 228, 188, 255),
+    outline = Color(212, 175, 55, 255),
+    gold = Color(212, 175, 55, 255)
 }
 
 -- ==========================================
--- 2. FUENTES GENKAI (Requieren estar en resource/fonts/ si son .ttf)
+-- 2. FUENTES GENKAI
+-- FIX #8: "Genkai_SmallBold" estaba definida aquí a tamaño 16 y luego
+-- cl_tab_catalog.lua la REDEFINÍA a tamaño 14, pisando esta según el
+-- orden de carga (toda la UI acababa en 14). Ahora esta es la ÚNICA
+-- definición de Genkai_SmallBold (16); el catálogo usa su propia
+-- fuente pequeña "Genkai_Tiny" (14).
 -- ==========================================
 surface.CreateFont("Genkai_Title", { font = "Noto Serif JP", size = 32, weight = 700, extended = true, antialias = true })
 surface.CreateFont("Genkai_Header", { font = "Noto Sans", size = 24, weight = 900, extended = true, antialias = true })
@@ -30,12 +34,40 @@ surface.CreateFont("Genkai_TextBold", { font = "Noto Sans", size = 18, weight = 
 surface.CreateFont("Genkai_Reader", { font = "Noto Sans", size = 22, weight = 400, extended = true, antialias = true })
 surface.CreateFont("Genkai_SmallBold", { font = "Noto Sans", size = 16, weight = 700, extended = true, antialias = true })
 
--- NUEVO: fuentes usadas por el parser BBCode del lector (negrita, cursiva,
--- subrayado). Se declaran también aquí para que Library.OpenBookReader no
--- dependa del orden de carga de cl_tab_write.lua / cl_tab_mybooks.lua.
+-- Fuentes usadas por el parser BBCode del lector.
 surface.CreateFont("Genkai_ReaderBold", { font = "Noto Sans", size = 22, weight = 700, extended = true, antialias = true })
 surface.CreateFont("Genkai_ReaderItalic", { font = "Noto Sans", size = 22, weight = 400, italic = true, extended = true, antialias = true })
 surface.CreateFont("Genkai_ReaderUnderline", { font = "Noto Sans", size = 22, weight = 400, underline = true, extended = true, antialias = true })
+
+-- ==========================================
+-- FIX #7: helpers UTF-8 compartidos.
+-- string.sub / string.len trabajan en BYTES. En español, un carácter
+-- acentuado ocupa 2 bytes: cortar por bytes puede partir un carácter a
+-- la mitad y mostrar texto corrupto (�). Estos helpers cortan siempre
+-- en límites de carácter válidos.
+-- ==========================================
+function Library.UTF8Len(s)
+    return utf8.len(s or "") or string.len(s or "")
+end
+
+-- Recorta "s" a como máximo maxChars CARACTERES, sin partir ninguno.
+function Library.UTF8Truncate(s, maxChars)
+    s = s or ""
+    local n = utf8.len(s)
+    if not n then return string.sub(s, 1, maxChars) end -- string inválido: fallback
+    if n <= maxChars then return s end
+    local offset = utf8.offset(s, maxChars + 1)
+    return string.sub(s, 1, offset - 1)
+end
+
+-- Devuelve la longitud EN BYTES del prefijo de "s" que contiene nChars
+-- caracteres (para usar con string.sub de forma segura).
+function Library.UTF8PrefixBytes(s, nChars)
+    s = s or ""
+    if not utf8.len(s) then return math.min(nChars, string.len(s)) end
+    local offset = utf8.offset(s, nChars + 1)
+    return offset and (offset - 1) or string.len(s)
+end
 
 function Library.StyleFrameChrome(frame, titleFont)
     if not IsValid(frame) then return end
@@ -45,14 +77,13 @@ function Library.StyleFrameChrome(frame, titleFont)
         frame.lblTitle:SetTextColor(Library.UIColors.gold)
     end
 
-    -- NUEVO: Ocultar y deshabilitar los botones de Minimizar y Maximizar
-    if IsValid(frame.btnMinim) then 
-        frame.btnMinim:SetVisible(false) 
-        frame.btnMinim:SetEnabled(false) 
+    if IsValid(frame.btnMinim) then
+        frame.btnMinim:SetVisible(false)
+        frame.btnMinim:SetEnabled(false)
     end
-    if IsValid(frame.btnMaxim) then 
-        frame.btnMaxim:SetVisible(false) 
-        frame.btnMaxim:SetEnabled(false) 
+    if IsValid(frame.btnMaxim) then
+        frame.btnMaxim:SetVisible(false)
+        frame.btnMaxim:SetEnabled(false)
     end
 
     if frame.btnClose then
@@ -154,7 +185,6 @@ function Library.StyleListView(listView, emptyText)
         end
     end
 
-    -- NUEVO: Oculta la barra blanca fea y la pinta estilo Genkai
     local vbar = listView.VBar
     if IsValid(vbar) then
         vbar:SetHideButtons(true)
@@ -169,7 +199,7 @@ function Library.StyleListView(listView, emptyText)
 
     for _, column in pairs(listView.Columns or {}) do
         if IsValid(column) then
-            column.Paint = function() return true end 
+            column.Paint = function() return true end
 
             local btn = column.Header
             if IsValid(btn) then
@@ -187,7 +217,7 @@ end
 
 function Library.StyleScrollbar(panel)
     if not IsValid(panel) then return end
-    
+
     local vbar = panel:GetVBar()
     if not IsValid(vbar) then return end
 
@@ -263,20 +293,27 @@ function Library.CanReviewClient(ply)
     return false
 end
 
+-- DEPRECADO: paginación antigua por cantidad de caracteres. Se mantiene
+-- por compatibilidad, pero el lector real usa el sistema de bloques de
+-- más abajo. FIX #7: ahora corta por CARACTERES UTF-8, no por bytes.
 function Library.CreatePages(text, limit)
     local pages = {}
-    while string.len(text) > 0 do
-        if string.len(text) <= limit then
+    text = text or ""
+    while Library.UTF8Len(text) > 0 do
+        if Library.UTF8Len(text) <= limit then
             table.insert(pages, text)
             text = ""
         else
-            local chunk = string.sub(text, 1, limit)
-            local lastSpace = string.find(string.reverse(chunk), " ")
-            if lastSpace then
-                chunk = string.sub(text, 1, limit - lastSpace)
-                text = string.sub(text, limit - lastSpace + 2)
+            local cutBytes = Library.UTF8PrefixBytes(text, limit)
+            local chunk = string.sub(text, 1, cutBytes)
+            -- El espacio es ASCII (1 byte), así que buscar/cortar alrededor
+            -- de él por bytes no puede partir un carácter multibyte.
+            local lastSpace = string.find(string.reverse(chunk), " ", 1, true)
+            if lastSpace and lastSpace < cutBytes then
+                chunk = string.sub(text, 1, cutBytes - lastSpace)
+                text = string.sub(text, cutBytes - lastSpace + 2)
             else
-                text = string.sub(text, limit + 1)
+                text = string.sub(text, cutBytes + 1)
             end
             table.insert(pages, chunk)
         end
@@ -310,18 +347,8 @@ function Library.LoadWebImage(imgPanel, url)
 end
 
 -- ==========================================
--- NUEVO SISTEMA DE PAGINACIÓN POR BLOQUES
+-- SISTEMA DE PAGINACIÓN POR BLOQUES
 -- ==========================================
--- Library.CreatePages (arriba) parte el texto por CANTIDAD DE CARACTERES,
--- ignorando que las etiquetas BBCode (títulos, listas, imágenes) ocupan
--- mucha más altura visual que texto normal. Eso causaba que una "página"
--- de 900 caracteres, ya formateada, no cupiera en la ventana y apareciera
--- un scroll interno en vez de pasar a la página siguiente.
---
--- Esta sección reemplaza esa lógica SOLO para el lector real
--- (Library.OpenBookReader): en vez de cortar por caracteres, arma una
--- lista de "bloques" (párrafo, título, imagen, ítem de lista) con su
--- altura real, y los reparte en páginas que sí caben en la ventana.
 
 local function Library_ApplyInlineTags(text)
     text = string.gsub(text, "%[b%](.-)%[/b%]", "<font=Genkai_ReaderBold>%1</font>")
@@ -337,36 +364,53 @@ local function Library_ApplyInlineTags(text)
 end
 
 -- Construye la lista de bloques del libro COMPLETO (no de una sola página).
--- wrapWidth / maxHeight son el ancho y el alto útil real que va a tener el
--- área de lectura, usados tanto para el word-wrap como para partir un
--- párrafo demasiado largo en varios bloques más chicos.
 function Library.BuildBookBlocks(rawText, wrapWidth, maxHeight)
     rawText = rawText or ""
+
+    -- ==========================================
+    -- FIX #3: escape de markup CENTRALIZADO aquí.
+    -- Antes, el escape de "<" y ">" solo lo hacía la vista previa del
+    -- editor; cuando un jugador leía un libro publicado desde el
+    -- catálogo, el contenido crudo llegaba a markup.Parse sin escapar,
+    -- así que un autor podía escribir literalmente <font=Genkai_Title>
+    -- o <colour=...> y manipular/romper el render en el cliente de
+    -- todos los lectores. Al escapar SIEMPRE en este punto (el único
+    -- lugar donde el contenido entra al parser), cualquier ruta de
+    -- lectura queda protegida: catálogo, revisión, mis libros y las
+    -- vistas previas.
+    -- ==========================================
+    rawText = string.Replace(rawText, "<", "＜")
+    rawText = string.Replace(rawText, ">", "＞")
+
     wrapWidth = math.max(wrapWidth or 400, 100)
     maxHeight = math.max(maxHeight or 300, 100)
 
     local blocks = {}
 
-    -- NUEVO: busca el prefijo MÁS GRANDE de "segment" cuya altura renderizada
-    -- todavía entra en maxHeight (búsqueda binaria por caracteres), en vez
-    -- de partir a ciegas por la mitad. Así cada bloque se llena hasta el
-    -- límite real en vez de quedar con la mitad del texto "sobrando" espacio
-    -- y la otra mitad recibiendo el resto sin necesidad.
-    local function FindFittingPrefixLength(segment)
-        local lo, hi, best = 1, string.len(segment), 0
+    -- Busca el prefijo MÁS GRANDE de "segment" cuya altura renderizada
+    -- todavía entra en maxHeight.
+    -- FIX #7: la búsqueda binaria ahora itera sobre CARACTERES UTF-8 y
+    -- devuelve la longitud del corte EN BYTES alineada a un límite de
+    -- carácter, para que string.sub nunca parta un acento/kanji.
+    local function FindFittingPrefixBytes(segment)
+        local totalChars = Library.UTF8Len(segment)
+        local lo, hi, bestChars = 1, totalChars, 1
+
         while lo <= hi do
             local mid = math.floor((lo + hi) / 2)
-            local candidate = Library_ApplyInlineTags(string.sub(segment, 1, mid))
+            local midBytes = Library.UTF8PrefixBytes(segment, mid)
+            local candidate = Library_ApplyInlineTags(string.sub(segment, 1, midBytes))
             local parsed = markup.Parse("<font=Genkai_Reader><colour=244,228,188,255>" .. candidate .. "</colour></font>", wrapWidth)
             local h = parsed and (parsed:GetHeight() + 8) or 0
             if h <= maxHeight then
-                best = mid
+                bestChars = mid
                 lo = mid + 1
             else
                 hi = mid - 1
             end
         end
-        return math.max(best, 1)
+
+        return math.max(Library.UTF8PrefixBytes(segment, bestChars), 1)
     end
 
     local function addParagraph(segment, align)
@@ -385,14 +429,15 @@ function Library.BuildBookBlocks(rawText, wrapWidth, maxHeight)
         end
 
         -- El párrafo por sí solo no entra en una página: lo vamos llenando
-        -- en bloques del tamaño MÁXIMO que sí entra, uno tras otro, en vez
-        -- de partirlo a la mitad. Si hay un espacio cerca del corte, corta
-        -- ahí para no partir una palabra por la mitad.
+        -- en bloques del tamaño MÁXIMO que sí entra. "cut" está en bytes,
+        -- pero siempre alineado a un límite de carácter UTF-8 (FIX #7).
         local remaining = segment
         while string.len(remaining) > 0 do
-            local cut = FindFittingPrefixLength(remaining)
+            local cut = FindFittingPrefixBytes(remaining)
             if cut < string.len(remaining) then
-                local lastSpace = string.find(string.reverse(string.sub(remaining, 1, cut)), " ")
+                -- El espacio es ASCII: buscar el último espacio por bytes es
+                -- seguro y el nuevo corte sigue cayendo en límite de carácter.
+                local lastSpace = string.find(string.reverse(string.sub(remaining, 1, cut)), " ", 1, true)
                 if lastSpace and lastSpace < (cut - 10) then
                     cut = cut - lastSpace
                 end
@@ -429,11 +474,6 @@ function Library.BuildBookBlocks(rawText, wrapWidth, maxHeight)
         local listStart, listEnd, listBody = string.find(rawText, "%[list%](.-)%[/list%]", pointer)
         local h1Start, h1End, h1Body = string.find(rawText, "%[h1%](.-)%[/h1%]", pointer)
         local h2Start, h2End, h2Body = string.find(rawText, "%[h2%](.-)%[/h2%]", pointer)
-        -- NUEVO: [align] ahora es su propio bloque, igual que h1/h2/list/img,
-        -- en vez de quedar mezclado con el texto de al lado. Antes, si dos
-        -- bloques [align=right] y [align=center] quedaban seguidos sin nada
-        -- entre medio, se juntaban en un solo segmento de texto y solo se
-        -- usaba la PRIMERA alineación encontrada para los dos.
         local alignStart, alignEnd, alignVal, alignBody = string.find(rawText, "%[align=(%a+)%](.-)%[/align%]", pointer)
 
         local nextTagStart, tagType, tEnd, tBody, tExtra = math.huge, nil, nil, nil, nil
@@ -473,9 +513,7 @@ function Library.BuildBookBlocks(rawText, wrapWidth, maxHeight)
     return blocks
 end
 
--- Reparte los bloques en páginas que quepan en maxHeight, sin necesidad
--- de scroll: agrega bloques a la página actual mientras entren; si el
--- siguiente bloque ya no cabe, empieza una página nueva.
+-- Reparte los bloques en páginas que quepan en maxHeight.
 function Library.PaginateBlocks(blocks, maxHeight)
     maxHeight = math.max(maxHeight or 300, 100)
 
@@ -499,10 +537,39 @@ function Library.PaginateBlocks(blocks, maxHeight)
     return pages
 end
 
+-- ==========================================
+-- FIX #10: contador de páginas REAL compartido.
+-- Las tarjetas del catálogo estimaban páginas con math.ceil(len/900),
+-- que es exactamente el sistema viejo por caracteres y no coincidía
+-- con lo que veía el jugador al abrir el libro. Esta función calcula
+-- el número de páginas con el MISMO sistema de bloques del lector,
+-- usando el tamaño por defecto de la ventana, y lo cachea por libro
+-- (id + longitud del contenido) porque markup.Parse es caro y el
+-- catálogo puede tener muchas tarjetas.
+-- ==========================================
+Library.PageCountCache = Library.PageCountCache or {}
+
+function Library.GetRealPageCount(book)
+    book = book or {}
+    local content = book.content or ""
+    local cacheKey = tostring(book.id or "?") .. "_" .. string.len(content)
+
+    if Library.PageCountCache[cacheKey] then
+        return Library.PageCountCache[cacheKey]
+    end
+
+    local wrapWidth = math.max((Library.Config.ReaderDefaultWidth or 800) - 280, 200)
+    local maxContentHeight = math.max((Library.Config.ReaderDefaultHeight or 600) - 180, 150)
+
+    local blocks = Library.BuildBookBlocks(content, wrapWidth, maxContentHeight)
+    local pages = Library.PaginateBlocks(blocks, maxContentHeight)
+
+    Library.PageCountCache[cacheKey] = #pages
+    return #pages
+end
+
 -- Renderiza una página (lista de bloques ya parseados) dentro de un
--- DScrollPanel. El scroll queda solo como red de seguridad ante algún
--- cálculo de altura ligeramente impreciso; en condiciones normales el
--- contenido de una página entera cabe sin necesitar scrollear.
+-- DScrollPanel.
 function Library.RenderBlocksToCanvas(canvas, blockList)
     if not IsValid(canvas) then return end
     canvas:Clear()
@@ -626,10 +693,6 @@ function Library.OpenBookReader(opts)
         end
     end
 
-    -- NUEVO: ancho y alto útiles reales del área de lectura, calculados a
-    -- partir del tamaño de la ventana (no del ancho/alto de los paneles en
-    -- el primer frame, que puede ser 0 antes de que se acomoden). Con esto
-    -- se arma la paginación por bloques en vez de por caracteres.
     local wrapWidth = math.max(width - 280, 200)
     local maxContentHeight = math.max(height - 180, 150)
 
@@ -695,13 +758,7 @@ function Library.OpenBookReader(opts)
         end
     end
 
-    -- ==========================================
-    -- NUEVO: Actualización en vivo sin cerrar la ventana.
-    -- Permite que, por ejemplo, el editor de "Escribir" mantenga esta
-    -- MISMA ventana (la que verá cualquier jugador) abierta y la vaya
-    -- refrescando en cada tecla, en vez de abrir/cerrar una nueva cada vez.
-    -- Mantiene la página actual si sigue existiendo tras el cambio.
-    -- ==========================================
+    -- Actualización en vivo sin cerrar la ventana (usada por los editores).
     function rFrame.RefreshBook(newBook, newInfoText)
         if not IsValid(rFrame) then return end
 
@@ -768,8 +825,8 @@ function Library.OpenLibraryMenu(books, isBanned)
         local sheetData = oldAddSheet(self, label, panel, material, NoStretchX, NoStretchY, Tooltip)
         local tab = sheetData.Tab
 
-        tab:SetFont("Genkai_TextBold") 
-        tab:SizeToContents() 
+        tab:SetFont("Genkai_TextBold")
+        tab:SizeToContents()
         tab:SetTall(38)
         tab:SetWide(tab:GetWide() + 24)
 
@@ -807,8 +864,51 @@ function Library.OpenLibraryMenu(books, isBanned)
     if Library.InitTabAdmin then Library.InitTabAdmin(sheet, books, frame) end
 end
 
+-- ==========================================
+-- FIX #1: recepción por CHUNKS comprimidos.
+-- El servidor ya no envía net.WriteTable (que reventaba el límite de
+-- ~64 KB con 2-3 libros largos); ahora manda el JSON comprimido en
+-- fragmentos numerados. Aquí se acumulan, y al llegar el último se
+-- reensamblan, se descomprimen y se abre el menú.
+-- ==========================================
+local booksRxBuffer = {}
+
 net.Receive("Library_SendBooksClient", function()
-    local books = net.ReadTable()
+    local chunkIndex = net.ReadUInt(16)
+    local totalChunks = net.ReadUInt(16)
     local isBanned = net.ReadBool()
+    local dataLen = net.ReadUInt(32)
+    local data = net.ReadData(dataLen)
+
+    -- Si empieza una transmisión nueva, descartamos restos de una anterior
+    -- que pudiera haber quedado incompleta.
+    if chunkIndex == 1 then booksRxBuffer = {} end
+    booksRxBuffer[chunkIndex] = data
+
+    -- ¿Ya llegaron todos los fragmentos?
+    for i = 1, totalChunks do
+        if not booksRxBuffer[i] then return end
+    end
+
+    local parts = {}
+    for i = 1, totalChunks do
+        parts[i] = booksRxBuffer[i]
+    end
+    booksRxBuffer = {}
+
+    local json = util.Decompress(table.concat(parts))
+    if not json then
+        print("[Biblioteca Shinobi] Error: no se pudo descomprimir la lista de libros.")
+        return
+    end
+
+    local books = util.JSONToTable(json) or {}
+
+    -- FIX #10: los libros pueden haber cambiado; invalidamos la caché de
+    -- páginas para que las tarjetas recalculen con el contenido nuevo.
+    -- (La clave incluye la longitud del contenido, pero limpiar aquí evita
+    -- que la caché crezca sin límite entre aperturas.)
+    Library.PageCountCache = {}
+
     Library.OpenLibraryMenu(books, isBanned)
 end)

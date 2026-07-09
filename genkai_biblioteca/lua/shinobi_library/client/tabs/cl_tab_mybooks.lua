@@ -1,7 +1,5 @@
--- Declaramos las fuentes por seguridad, por si este script carga antes
-surface.CreateFont("Genkai_ReaderBold", { font = "Noto Sans", size = 22, weight = 700, extended = true, antialias = true })
-surface.CreateFont("Genkai_ReaderItalic", { font = "Noto Sans", size = 22, weight = 400, italic = true, extended = true, antialias = true })
-surface.CreateFont("Genkai_ReaderUnderline", { font = "Noto Sans", size = 22, weight = 400, underline = true, extended = true, antialias = true })
+-- Las fuentes del lector (Genkai_ReaderBold/Italic/Underline) ya se
+-- declaran en cl_library_main.lua; no hace falta redeclararlas aquí.
 
 function Library.InitTabMyBooks(sheet, books, isBanned)
     local tabMyBooks = vgui.Create("DPanel", sheet)
@@ -44,7 +42,7 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
     btnEdit:DockMargin(5, 5, 5, 5)
     btnEdit:SetText("Editar Libro Seleccionado")
     Library.StyleButton(btnEdit, "gold")
-    
+
     if isBanned then
         btnEdit:SetText("Edición Bloqueada (Baneado)")
         btnEdit:SetEnabled(false)
@@ -57,7 +55,7 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
             if not selected then return end
             local book = selected.bookData
             local status = tonumber(book.status)
-            
+
             if status == 1 or status == 2 then
                 chat.AddText(Color(255, 100, 100), "Solo puedes editar libros en estado Borrador o Devuelto.")
                 return
@@ -87,23 +85,15 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
                 reasonLbl:SetText("MOTIVO DEL RECHAZO: " .. book.reject_reason)
             end
 
-            -- ==========================================
-            -- NUEVO: el editor ya no tiene su propio panel de previsualización
-            -- casero (el que parseaba BBCode a mano y se veía distinto al
-            -- resto). Ocupa toda la ventana y usa el mismo botón
-            -- "Vista previa en vivo" que abre la ventana REAL del lector
-            -- (Library.OpenBookReader), igual que en "Escribir". Así se ve
-            -- exactamente igual en todos los lugares donde se puede leer un
-            -- libro: catálogo, revisión, escribir y aquí.
-            -- ==========================================
             local editorPanel = vgui.Create("DPanel", editWin)
             editorPanel:Dock(FILL)
             editorPanel:DockMargin(5, 5, 5, 5)
             editorPanel.Paint = function() end
 
             local previewPages = { "" }
-            local previewWindow = nil -- referencia a la ventana de "vista previa en vivo"
-            local UpdateLivePreview -- forward-declarada: los botones de etiquetas (más abajo) la usan antes de que se asigne
+            local previewWindow = nil
+            local UpdateLivePreview
+            local QueuePreviewUpdate -- FIX #9: versión con debounce
 
             local wTitle = vgui.Create("DTextEntry", editorPanel)
             wTitle:Dock(TOP)
@@ -115,8 +105,8 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
             tagContainer:Dock(TOP)
             tagContainer:SetTall(130)
             tagContainer:DockMargin(0, 0, 0, 5)
-            tagContainer.Paint = function(self, w, h) 
-                draw.RoundedBox(4, 0, 0, w, h, Library.UIColors.panel) 
+            tagContainer.Paint = function(self, w, h)
+                draw.RoundedBox(4, 0, 0, w, h, Library.UIColors.panel)
                 draw.SimpleText("Selecciona hasta 3 etiquetas:", "Genkai_SmallBold", 5, 5, Library.UIColors.gold)
             end
 
@@ -133,10 +123,10 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
             local currentTagsArray = string.Explode(", ", book.category or "")
             local selectedTags = {}
             local tagCount = 0
-            
-            for _, t in ipairs(currentTagsArray) do 
+
+            for _, t in ipairs(currentTagsArray) do
                 if t ~= "" and t ~= "Sin etiquetas" then
-                    selectedTags[t] = true 
+                    selectedTags[t] = true
                     tagCount = tagCount + 1
                 end
             end
@@ -146,7 +136,7 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
                 btn:SetSize(115, 22)
                 btn:SetText("")
                 btn.IsSelected = selectedTags[tag] or false
-                
+
                 btn.Paint = function(self, w, h)
                     local bgColor = Color(40, 40, 40)
                     local txtColor = Color(150, 150, 150)
@@ -160,23 +150,24 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
                     draw.RoundedBox(8, 0, 0, w, h, bgColor)
                     draw.SimpleText(tag, "Genkai_SmallBold", w/2, h/2, txtColor, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
                 end
-                
+
                 btn.DoClick = function(self)
                     if self.IsSelected then
                         self.IsSelected = false
                         selectedTags[tag] = nil
                         tagCount = tagCount - 1
                     else
-                        if tagCount >= 3 then 
+                        if tagCount >= 3 then
                             surface.PlaySound("buttons/button11.wav")
-                            return 
+                            return
                         end
                         self.IsSelected = true
                         selectedTags[tag] = true
                         tagCount = tagCount + 1
                         surface.PlaySound("UI/buttonclick.wav")
                     end
-                    UpdateLivePreview()
+                    -- Un clic aislado no necesita debounce: refresco inmediato
+                    if UpdateLivePreview then UpdateLivePreview() end
                 end
             end
 
@@ -187,7 +178,7 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
             wCoverUrl:SetPlaceholderText("URL de Portada")
             Library.StyleTextEntry(wCoverUrl)
 
-            -- BARRA DE HERRAMIENTAS BBCODE EN VENTANA DE EDICIÓN
+            -- BARRA DE HERRAMIENTAS BBCODE
             local toolbar = vgui.Create("DPanel", editorPanel)
             toolbar:Dock(TOP)
             toolbar:SetTall(32)
@@ -319,7 +310,6 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
             wStats:SetTextColor(Library.UIColors.text)
             wStats:SetText("Calculando métricas...")
 
-            -- construye la tabla "book" con los datos actuales del borrador
             local function BuildDraftBook()
                 local tagKeys = {}
                 for k, v in pairs(selectedTags) do table.insert(tagKeys, k) end
@@ -344,9 +334,6 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
                     "\n\nFecha: " .. draftBook.date_created .. "\n\n(Vista previa en vivo, no está publicado)"
             end
 
-            -- Vista previa EN VIVO: abre la MISMA ventana que usará
-            -- cualquier jugador (Library.OpenBookReader) y la mantiene
-            -- refrescada mientras editas. Un segundo clic la cierra.
             local btnPreviewReal = vgui.Create("DButton", wBottomButtons)
             btnPreviewReal:Dock(RIGHT)
             btnPreviewReal:SetWide(160)
@@ -373,7 +360,7 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
             btnSubmitUpdate:SetWide(180)
             btnSubmitUpdate:SetText("Guardar y Re-enviar")
             Library.StyleButton(btnSubmitUpdate, "gold")
-            
+
             btnSubmitUpdate.DoClick = function()
                 local t = wTitle:GetValue() or ""
                 local txt = wContent:GetValue() or ""
@@ -390,30 +377,42 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
                 end
 
                 net.Start("Library_UpdateBook")
-                net.WriteInt(tonumber(book.id), 16)
+                net.WriteInt(tonumber(book.id), 32) -- FIX #4: 32 bits
                 net.WriteString(t)
                 net.WriteString(c)
                 net.WriteString(txt)
                 net.WriteString(cvr)
                 net.SendToServer()
-                
+
                 editWin:Close()
                 local parent = sheet:GetParent()
                 if IsValid(parent) then parent:Close() end
             end
 
-            -- Recalcula el número real de páginas (mismo sistema de bloques
-            -- por altura que usa el lector) y refresca la vista previa en
-            -- vivo si está abierta.
+            -- Recalcula el número real de páginas y refresca la vista previa
+            -- en vivo si está abierta.
+            -- NOTA (FIX #3): el escape de "<"/">" ya NO se hace aquí; está
+            -- centralizado en Library.BuildBookBlocks.
             UpdateLivePreview = function()
+                if not IsValid(wContent) then return end
+
                 local rawContent = wContent:GetValue()
-                rawContent = string.Replace(rawContent, "<", "＜")
-                rawContent = string.Replace(rawContent, ">", "＞")
 
                 local wrapWidth = math.max((Library.Config.ReaderDefaultWidth or 800) - 280, 200)
                 local maxContentHeight = math.max((Library.Config.ReaderDefaultHeight or 600) - 180, 150)
                 local blocks = Library.BuildBookBlocks(rawContent, wrapWidth, maxContentHeight)
                 previewPages = Library.PaginateBlocks(blocks, maxContentHeight)
+
+                -- FIX #7: caracteres reales UTF-8, no bytes
+                local chars = Library.UTF8Len(rawContent)
+                local words = 0
+                for w in string.gmatch(rawContent, "%S+") do words = words + 1 end
+                if chars == 0 then words = 0 end
+
+                local pgs = (chars == 0) and 0 or #previewPages
+                if IsValid(wStats) then
+                    wStats:SetText("Páginas: " .. pgs .. " | Palabras: " .. words .. " | Caracteres: " .. chars)
+                end
 
                 if IsValid(previewWindow) and previewWindow.RefreshBook then
                     local draftBook = BuildDraftBook()
@@ -421,23 +420,41 @@ function Library.InitTabMyBooks(sheet, books, isBanned)
                 end
             end
 
+            -- ==========================================
+            -- FIX #9: DEBOUNCE. El recálculo pesado (BuildBookBlocks re-parsea
+            -- el libro entero con markup.Parse) ya no corre en cada tecla:
+            -- cada pulsación reinicia un timer de 0.25s y el trabajo se hace
+            -- una sola vez cuando dejas de escribir.
+            -- ==========================================
+            local previewTimerName = "Genkai_LivePreview_" .. tostring(editWin)
+            QueuePreviewUpdate = function()
+                timer.Create(previewTimerName, 0.25, 1, function()
+                    if IsValid(editWin) then UpdateLivePreview() end
+                end)
+            end
+
+            editWin.OnRemove = function()
+                timer.Remove(previewTimerName)
+            end
+
             wContent.OnChange = function(self)
+                -- Feedback inmediato barato; páginas con debounce
                 local txt = self:GetValue()
-                local chars = string.len(txt)
+                local chars = Library.UTF8Len(txt)
                 local words = 0
                 for w in string.gmatch(txt, "%S+") do words = words + 1 end
                 if chars == 0 then words = 0 end
+                if IsValid(wStats) then
+                    wStats:SetText("Páginas: ... | Palabras: " .. words .. " | Caracteres: " .. chars)
+                end
 
-                UpdateLivePreview()
-
-                local pgs = (chars == 0) and 0 or #previewPages
-                wStats:SetText("Páginas: " .. pgs .. " | Palabras: " .. words .. " | Caracteres: " .. chars)
+                QueuePreviewUpdate()
             end
 
-            wCoverUrl.OnChange = function(self) UpdateLivePreview() end
-            wTitle.OnChange = function(self) UpdateLivePreview() end
+            wCoverUrl.OnChange = function(self) QueuePreviewUpdate() end
+            wTitle.OnChange = function(self) QueuePreviewUpdate() end
 
-            wContent.OnChange(wContent)
+            UpdateLivePreview()
         end
     end
 

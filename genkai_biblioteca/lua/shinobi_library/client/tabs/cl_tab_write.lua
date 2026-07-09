@@ -1,6 +1,5 @@
-surface.CreateFont("Genkai_ReaderBold", { font = "Noto Sans", size = 22, weight = 700, extended = true, antialias = true })
-surface.CreateFont("Genkai_ReaderItalic", { font = "Noto Sans", size = 22, weight = 400, italic = true, extended = true, antialias = true })
-surface.CreateFont("Genkai_ReaderUnderline", { font = "Noto Sans", size = 22, weight = 400, underline = true, extended = true, antialias = true })
+-- Las fuentes del lector (Genkai_ReaderBold/Italic/Underline) ya se
+-- declaran en cl_library_main.lua; no hace falta redeclararlas aquí.
 
 function Library.InitTabWrite(sheet, frame, isBanned)
     local tabWrite = vgui.Create("DPanel", sheet)
@@ -17,26 +16,18 @@ function Library.InitTabWrite(sheet, frame, isBanned)
         return
     end
 
-    -- ==========================================
-    -- NUEVO: el editor ahora ocupa todo el ancho de la pestaña. El panel
-    -- de previsualización embebida (portada + título + páginas a la
-    -- derecha) se eliminó porque ya no es necesario: el botón
-    -- "Vista previa en vivo" abre la ventana REAL del lector
-    -- (Library.OpenBookReader) y la mantiene sincronizada mientras
-    -- escribes, lo cual es más fiable que una réplica visual aparte.
-    -- ==========================================
     local editorPanel = vgui.Create("DPanel", tabWrite)
     editorPanel:Dock(FILL)
     editorPanel:DockMargin(5, 5, 5, 5)
     editorPanel.Paint = function() end
 
     local previewPages = { "" }
-    local currentPreviewPage = 1
-    local previewWindow = nil -- referencia a la ventana de "vista previa en vivo" (Library.OpenBookReader real)
+    local previewWindow = nil -- referencia a la ventana de "vista previa en vivo"
 
     local UpdateLivePreview
+    local QueuePreviewUpdate -- FIX #9: versión con debounce (ver abajo)
 
-    local selectedTags = {} 
+    local selectedTags = {}
     local tagCount = 0
 
     local wTitle = vgui.Create("DTextEntry", editorPanel)
@@ -49,8 +40,8 @@ function Library.InitTabWrite(sheet, frame, isBanned)
     tagContainer:Dock(TOP)
     tagContainer:SetTall(150)
     tagContainer:DockMargin(0, 0, 0, 5)
-    tagContainer.Paint = function(self, w, h) 
-        draw.RoundedBox(4, 0, 0, w, h, Library.UIColors.panel) 
+    tagContainer.Paint = function(self, w, h)
+        draw.RoundedBox(4, 0, 0, w, h, Library.UIColors.panel)
         draw.SimpleText("Selecciona hasta 3 etiquetas:", "Genkai_SmallBold", 5, 5, Library.UIColors.gold)
     end
 
@@ -69,7 +60,7 @@ function Library.InitTabWrite(sheet, frame, isBanned)
         btn:SetSize(115, 22)
         btn:SetText("")
         btn.IsSelected = false
-        
+
         btn.Paint = function(self, w, h)
             local bgColor = Color(40, 40, 40)
             local txtColor = Color(150, 150, 150)
@@ -83,23 +74,24 @@ function Library.InitTabWrite(sheet, frame, isBanned)
             draw.RoundedBox(8, 0, 0, w, h, bgColor)
             draw.SimpleText(tag, "Genkai_SmallBold", w/2, h/2, txtColor, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
-        
+
         btn.DoClick = function(self)
             if self.IsSelected then
                 self.IsSelected = false
                 selectedTags[tag] = nil
                 tagCount = tagCount - 1
             else
-                if tagCount >= 3 then 
+                if tagCount >= 3 then
                     surface.PlaySound("buttons/button11.wav")
-                    return 
+                    return
                 end
                 self.IsSelected = true
                 selectedTags[tag] = true
                 tagCount = tagCount + 1
                 surface.PlaySound("UI/buttonclick.wav")
             end
-            UpdateLivePreview()
+            -- Un clic aislado no necesita debounce: refresco inmediato
+            if UpdateLivePreview then UpdateLivePreview() end
         end
     end
 
@@ -239,11 +231,6 @@ function Library.InitTabWrite(sheet, frame, isBanned)
     wStats:SetTextColor(Library.UIColors.text)
     wStats:SetText("Páginas: 0 | Palabras: 0 | Caracteres: 0")
 
-    -- ==========================================
-    -- construye la tabla "book" con los datos actuales del borrador,
-    -- reutilizada tanto para abrir la ventana en vivo como para
-    -- refrescarla cada vez que cambias algo.
-    -- ==========================================
     local function BuildDraftBook()
         local tagKeys = {}
         for k, v in pairs(selectedTags) do table.insert(tagKeys, k) end
@@ -268,13 +255,6 @@ function Library.InitTabWrite(sheet, frame, isBanned)
             "\n\nFecha: " .. draftBook.date_created .. "\n\n(Vista previa en vivo, no está publicado)"
     end
 
-    -- ==========================================
-    -- Vista previa EN VIVO. Abre la MISMA ventana que usará cualquier
-    -- jugador (Library.OpenBookReader, 800x600 por defecto, igual que
-    -- al leer desde el catálogo) y la deja abierta. Mientras escribes,
-    -- esa ventana se refresca sola (ver UpdateLivePreview más abajo).
-    -- Un segundo clic la cierra.
-    -- ==========================================
     local btnPreviewReal = vgui.Create("DButton", wBottomButtons)
     btnPreviewReal:Dock(RIGHT)
     btnPreviewReal:SetWide(160)
@@ -331,25 +311,34 @@ function Library.InitTabWrite(sheet, frame, isBanned)
     end
 
     -- ==========================================
-    -- UpdateLivePreview ahora solo se encarga de:
-    -- 1) recalcular las páginas reales con el mismo sistema de bloques
-    --    por altura que usa Library.OpenBookReader (para que el contador
-    --    "Páginas: X" de las estadísticas coincida con lo que vería un
-    --    jugador leyendo el libro, en vez de una estimación por
-    --    caracteres que no tenía en cuenta títulos, listas o imágenes)
-    -- 2) si la ventana de "vista previa en vivo" está abierta,
-    --    refrescarla con los datos actuales (RefreshBook), usando la
-    --    MISMA función que ve el jugador al leer.
+    -- UpdateLivePreview: recalcula las páginas reales (mismo sistema de
+    -- bloques que Library.OpenBookReader), actualiza las estadísticas y
+    -- refresca la ventana de vista previa si está abierta.
+    -- NOTA (FIX #3): el escape de "<"/">" ya NO se hace aquí; ahora está
+    -- centralizado dentro de Library.BuildBookBlocks, que es el único
+    -- punto donde el contenido entra a markup.Parse. Así la protección
+    -- aplica a TODAS las rutas de lectura, no solo a la vista previa.
     -- ==========================================
     UpdateLivePreview = function()
+        if not IsValid(wContent) then return end
+
         local rawContent = wContent:GetValue()
-        rawContent = string.Replace(rawContent, "<", "＜")
-        rawContent = string.Replace(rawContent, ">", "＞")
 
         local wrapWidth = math.max((Library.Config.ReaderDefaultWidth or 800) - 280, 200)
         local maxContentHeight = math.max((Library.Config.ReaderDefaultHeight or 600) - 180, 150)
         local blocks = Library.BuildBookBlocks(rawContent, wrapWidth, maxContentHeight)
         previewPages = Library.PaginateBlocks(blocks, maxContentHeight)
+
+        -- Estadísticas (FIX #7: caracteres reales UTF-8, no bytes)
+        local chars = Library.UTF8Len(rawContent)
+        local words = 0
+        for w in string.gmatch(rawContent, "%S+") do words = words + 1 end
+        if chars == 0 then words = 0 end
+
+        local pgs = (chars == 0) and 0 or #previewPages
+        if IsValid(wStats) then
+            wStats:SetText("Páginas: " .. pgs .. " | Palabras: " .. words .. " | Caracteres: " .. chars)
+        end
 
         if IsValid(previewWindow) and previewWindow.RefreshBook then
             local draftBook = BuildDraftBook()
@@ -357,31 +346,53 @@ function Library.InitTabWrite(sheet, frame, isBanned)
         end
     end
 
+    -- ==========================================
+    -- FIX #9: DEBOUNCE de la vista previa en vivo.
+    -- Antes, UpdateLivePreview corría en CADA tecla, y BuildBookBlocks
+    -- (con su búsqueda binaria que llama a markup.Parse ~15 veces por
+    -- bloque grande) re-parseaba el libro entero: con libros largos,
+    -- cada pulsación congelaba el juego un instante. Ahora cada tecla
+    -- solo reinicia un timer de 0.25s; el recálculo pesado se ejecuta
+    -- una única vez cuando dejas de escribir.
+    -- ==========================================
+    local previewTimerName = "Genkai_LivePreview_" .. tostring(tabWrite)
+    QueuePreviewUpdate = function()
+        timer.Create(previewTimerName, 0.25, 1, function()
+            if IsValid(tabWrite) then UpdateLivePreview() end
+        end)
+    end
+
+    tabWrite.OnRemove = function()
+        timer.Remove(previewTimerName)
+    end
+
     wContent.OnChange = function(self)
+        -- Feedback inmediato barato (palabras/caracteres), el recálculo de
+        -- páginas pesado se hace con debounce.
         local txt = self:GetValue()
-        local chars = string.len(txt)
+        local chars = Library.UTF8Len(txt)
         local words = 0
         for w in string.gmatch(txt, "%S+") do words = words + 1 end
         if chars == 0 then words = 0 end
+        if IsValid(wStats) then
+            wStats:SetText("Páginas: ... | Palabras: " .. words .. " | Caracteres: " .. chars)
+        end
 
-        UpdateLivePreview()
-
-        -- El número de páginas mostrado aquí coincide EXACTAMENTE con el
-        -- número real de páginas que generará Library.CreatePages (el
-        -- mismo sistema que usa el lector).
-        local pgs = (chars == 0) and 0 or #previewPages
-        wStats:SetText("Páginas: " .. pgs .. " | Palabras: " .. words .. " | Caracteres: " .. chars)
+        QueuePreviewUpdate()
     end
 
-    wCoverUrl.OnChange = function(self) UpdateLivePreview() end
+    wCoverUrl.OnChange = function(self) QueuePreviewUpdate() end
     wTitle.OnChange = function(self)
         local txt = self:GetValue()
-        if string.len(txt) > 60 then
-            self:SetText(string.sub(txt, 1, 60))
-            self:SetCaretPos(60)
+        -- FIX #7: límite de 60 CARACTERES reales; string.sub(txt, 1, 60)
+        -- cortaba por bytes y podía partir un acento a la mitad.
+        if Library.UTF8Len(txt) > 60 then
+            local truncated = Library.UTF8Truncate(txt, 60)
+            self:SetText(truncated)
+            self:SetCaretPos(string.len(truncated))
             surface.PlaySound("buttons/button11.wav")
         end
-        UpdateLivePreview()
+        QueuePreviewUpdate()
     end
 
     UpdateLivePreview()
